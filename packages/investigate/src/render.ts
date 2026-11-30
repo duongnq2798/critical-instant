@@ -17,8 +17,8 @@ export function renderRunText(run: InvestigationRun): string {
   const note = (c: VerifiedClaim) =>
     c.verdict.status === 'contradicted' ? ` (trace says ${actualText(c)})` : c.verdict.status === 'unverifiable' ? ` (${c.verdict.note})` : '';
   return [
-    head, '', r.summary, '',
-    `Cause (${r.cause.category}${r.cause.threads.length ? `: ${r.cause.threads.join(', ')}` : ''}): ${r.cause.statement}`, '',
+    head, '', `Summary (not checked): ${r.summary}`, '',
+    `Cause (not checked; ${r.cause.category}${r.cause.threads.length ? `: ${r.cause.threads.join(', ')}` : ''}): ${r.cause.statement}`, '',
     'Claims, each recomputed from the trace:',
     ...r.claims.map((c) => `  ${tag[c.verdict.status]} ${c.statement}${note(c)}`),
     ...(r.interpretation.length ? ['', 'Interpretation (not checked):', ...r.interpretation.map((x) => `  - ${x}`)] : []),

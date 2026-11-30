@@ -35,7 +35,7 @@ ${bold('COMMANDS')}
   compare <baseline> <candidate>   Regression check; exit code 1 on regression (CI gate)
   investigate <trace> [--baseline <trace>] [-o run.json] [--max-tool-calls N]
                                    Claude investigates the trace; every claim is recomputed
-                                   from the trace (needs ANTHROPIC_API_KEY; about $0.50-1 a run)
+                                   from the trace (needs ANTHROPIC_API_KEY; about $0.05-0.25 a run on the bundled traces)
   sample  [--out dir]              Write the synthetic demo traces (clearly labelled)
   doctor                           Check the host / QNX toolchain environment
   serve   [--port 8787]            Start the Critical Instant API server for the web workspace
@@ -186,12 +186,13 @@ async function main() {
         if (isCredentialError(e)) fail('No valid Anthropic credentials. Set ANTHROPIC_API_KEY in your shell, then retry.');
         throw e;
       }
-      if (values.json) console.log(JSON.stringify(run, null, 2));
-      else console.log(renderRunText(run));
+      // Save the paid run before anything else can fail.
       if (values.out) {
         writeFileSync(values.out, JSON.stringify(run, null, 1));
         console.error(`wrote ${values.out}`);
       }
+      if (values.json) console.log(JSON.stringify(run, null, 2));
+      else console.log(renderRunText(run));
       process.exitCode = run.report ? 0 : 1;
       return;
     }

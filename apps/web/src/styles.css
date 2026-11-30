@@ -332,6 +332,7 @@ td.num, th.num { text-align: right; font-family: var(--font-ledger); font-varian
 .inv-meta { font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; }
 .inv-h { font: 600 20px/1.2 var(--font-display); margin: 0 0 8px; }
 .inv-summary { font-size: 15px; line-height: 1.6; color: var(--ink); margin: 0; max-width: 78ch; text-wrap: pretty; }
+.inv-unchecked { font-size: 12.5px; margin: 6px 0 0; }
 .inv-cause { margin: 10px 0 0; color: var(--ink-2); max-width: 80ch; text-wrap: pretty; }
 .inv-tally { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; margin: 14px 0 6px; }
 .claims { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 2px; }

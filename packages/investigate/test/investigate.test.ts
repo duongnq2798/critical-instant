@@ -66,3 +66,34 @@ test('a run that never submits is saved with report null and the reason', () => 
   const ended = buildRun({ ctx, gate: new SubmitGate(ctx), steps: steps.slice(0, 3), usage: u, startedAt: '', lastStopReason: 'end_turn', maxToolCalls: 20 });
   assert.equal(ended.stopReason, 'end_turn');
 });
+
+test('I2: malformed reports are refused in full and do not use up the correction round', () => {
+  const g = new SubmitGate(ctx);
+  const good = report(vio + 3);
+  const bad: unknown[] = [
+    { ...good, claims: [null] },
+    { ...good, claims: [{ statement: 5, assertion: good.claims[0].assertion }] },
+    { ...good, claims: [{ statement: 'x' }] },
+    { ...good, cause: { category: 'aliens', threads: [], statement: 'c' } },
+    { ...good, cause: { category: 'preemption', threads: 'x', statement: 'c' } },
+    { ...good, interpretation: 'x' },
+    { ...good, next_steps: [1] },
+  ];
+  for (const b of bad) {
+    const r = g.submit(b as ReportInput);
+    assert.equal(r.accepted, false, JSON.stringify(b).slice(0, 80));
+    assert.match(r.message, /^error:/);
+  }
+  const first = g.submit(good);
+  assert.equal(first.accepted, false, 'correction round still available');
+  assert.match(first.message, /contradicted/);
+});
+
+test('I2: a claim whose check throws is kept as not checkable', () => {
+  const g = new SubmitGate(ctx);
+  const boom = new Proxy({}, { get: () => { throw new Error('boom'); } });
+  const r = report(vio);
+  r.claims.push({ statement: 'odd', assertion: boom as never });
+  assert.equal(g.submit(r).accepted, true);
+  assert.equal(g.final!.claims[1].verdict.status, 'unverifiable');
+});

@@ -58,7 +58,7 @@ Critical Instant does that reading deterministically:
 
 ## Investigate: an AI report where every number is checked
 
-The rules say *what* went wrong. `instant investigate` goes after *why*. Claude (`claude-opus-5-5`) walks the trace through read-only tools: overview, span instances, per-window state time, thread states. It then submits a report in which every factual statement carries a machine-checkable assertion, for example "thread 794651:3 was READY for 4.46 ms between t₁ and t₂". The engine recomputes each assertion from the trace and marks it **verified**, **contradicted** (with the real value) or **not checkable**. If a claim is contradicted, Claude gets one chance to correct it. Any claim still wrong after that stays in the report, struck through. Opinions are kept apart, under "Interpretation, not checked".
+The rules say *what* went wrong. `instant investigate` goes after *why*. Claude (`claude-opus-5-5`) walks the trace through read-only tools: overview, span instances, per-window state time, thread states. It then submits a report in which every factual statement carries a machine-checkable assertion, for example "thread 794651:3 was READY for 4.46 ms between t₁ and t₂". The engine recomputes each assertion from the trace and marks it **verified**, **contradicted** (with the real value) or **not checkable**. If a claim is contradicted, Claude gets one chance to correct it. Any claim still wrong after that stays in the report, struck through. The summary, the cause statement and the interpretation are Claude’s own words and are labelled "not checked".
 
 ```
 $ instant investigate regression.txt.gz --baseline baseline.txt.gz -o run.json

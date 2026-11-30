@@ -123,6 +123,7 @@ function RunView({ run, open }: { run: InvestigationRun; open: (w: [number, numb
           <p className="inv-cause">
             <span className="tag tag-warn">{r.cause.category.replace('_', ' ')}</span> {r.cause.statement}
           </p>
+          <p className="muted inv-unchecked">The summary and cause above are Claude’s words and are not checked. The claims below are.</p>
           <div className="inv-tally ledger" aria-label="Claim verdicts">
             <span style={{ color: COLOR.verified }}><Glyph name="ok" size={11} /> {count('verified')} verified</span>
             <span style={{ color: count('contradicted') ? COLOR.contradicted : undefined }} className={count('contradicted') ? undefined : 'muted'}>

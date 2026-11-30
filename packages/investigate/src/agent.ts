@@ -16,7 +16,7 @@ Facts you can rely on:
 - "Unobserved" time is a stretch with no events on any CPU (for example the VM was descheduled by its hypervisor). Never attribute unobserved time to a thread; say it is unobserved.
 - Provenance matters: a synthetic trace is simulated; a live trace was captured on QNX.
 Method: start with overview, look at the worst observed budget misses, measure the windows around them with window_stats and thread_states, and compare with the baseline if one is given. Prefer a few precise measurements over many broad ones.
-Reporting: call submit_report once. Every factual statement must be a claim with an assertion the engine will recompute; copy numbers from tool results, do not round them by more than 1 %. Put judgement and hypotheses in interpretation. If the evidence does not support a cause, use category "none" or "other" and say why. Name culprit threads by pid:tid in cause.threads.`;
+Reporting: call submit_report once. Every factual statement must be a claim with an assertion the engine will recompute; copy numbers from tool results, do not round them by more than 1 %. The summary and cause statement are shown as not checked, so put no numbers in them: every number belongs in a claim. Put judgement and hypotheses in interpretation. If the evidence does not support a cause, use category "none" or "other" and say why. Name culprit threads by pid:tid in cause.threads.`;
 
 export interface InvestigateOptions { ctx: QueryContext; question?: string; maxToolCalls?: number; client?: Anthropic; onStep?: (s: Step) => void }
 

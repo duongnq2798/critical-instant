@@ -32,3 +32,9 @@ test('counts stay plain numbers, durations get time units', () => {
   const t = renderRunText({ ...run, report: { ...run.report!, claims: [c] } });
   assert.match(t, /trace says 1500\)/);
 });
+
+test('I3: summary and cause are labelled as not checked', () => {
+  const t = renderRunText(run);
+  assert.match(t, /Summary \(not checked\): S/);
+  assert.match(t, /Cause \(not checked; preemption: 4106:1\): C/);
+});
