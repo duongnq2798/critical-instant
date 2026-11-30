@@ -19,8 +19,8 @@ Definition of done: works · tested · handles errors · documented · integrate
 | Public read-only demo mode (403 on writes, rate limit, CSP) | ✅ | ✅ | ✅ | ✅ docs/guides/DEPLOY.md | |
 | Deploy: Dockerfile, Caddy, systemd, install.sh | written | ❌ Docker not available on dev machine | `set -euo pipefail` | ✅ | verify on the VPS |
 | Claude Code skill | ✅ | — | — | ✅ | |
-| `instant_probe.h` | written | ❌ not compiled | — | ✅ | **needs QNX SDP 8.0** |
-| `instant-demo` | written | ❌ not compiled | ✅ errno checks | ✅ | **needs QNX SDP 8.0** |
+| `instant_probe.h` | written | ✅ compiled with qcc (SDP 8.0, x86_64 + aarch64le, 0 warnings) | — | ✅ | [build evidence](evidence/QNX_BUILD.md); not yet run on a target |
+| `instant-demo` | written | ✅ compiled with qcc (SDP 8.0, x86_64 + aarch64le, 0 warnings) | ✅ errno checks | ✅ | [build evidence](evidence/QNX_BUILD.md); **not yet run on a QNX target** |
 | `instant-capture.sh` | written | ❌ not run | `set -eu` | ✅ | **needs a QNX target** |
 | Real QNX trace fixtures | ❌ | — | — | — | top priority |
 | Demo video | ❌ | | | | |
