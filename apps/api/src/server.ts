@@ -211,6 +211,8 @@ export interface AppOptions {
   rateLimit?: number;
   /** Use X-Forwarded-For for the client address (only behind your own proxy). Env: INSTANT_TRUST_PROXY=1 */
   trustProxy?: boolean;
+  /** The investigator to run for POST /investigate. Defaults to the Claude one; tests pass a stub (then no API key is needed). */
+  investigate?: typeof investigate;
 }
 
 export function createApp(opts: AppOptions = {}) {
@@ -219,6 +221,8 @@ export function createApp(opts: AppOptions = {}) {
   const token = opts.token ?? process.env.INSTANT_API_TOKEN;
   const readOnly = opts.readOnly ?? process.env.INSTANT_READONLY === '1';
   const trustProxy = opts.trustProxy ?? process.env.INSTANT_TRUST_PROXY === '1';
+  const runInvestigation = opts.investigate ?? investigate;
+  let investigating = false;
   const limit = rateLimiter(opts.rateLimit ?? (process.env.INSTANT_RATE_LIMIT !== undefined ? Number(process.env.INSTANT_RATE_LIMIT) : readOnly ? 240 : 0));
 
   const authorized = (req: IncomingMessage) => {
@@ -242,7 +246,7 @@ export function createApp(opts: AppOptions = {}) {
     const origin = req.headers.origin;
     if (origin && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) {
       res.setHeader('access-control-allow-origin', origin);
-      res.setHeader('access-control-allow-headers', 'content-type, authorization');
+      res.setHeader('access-control-allow-headers', 'content-type, authorization, x-instant-client');
       res.setHeader('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS');
     }
     if (req.method === 'OPTIONS') return send(res, 204, '');
@@ -297,18 +301,24 @@ export function createApp(opts: AppOptions = {}) {
           return send(res, 200, { deleted: rec.id });
         }
         if (sub === 'investigate' && req.method === 'POST') {
-          if (!process.env.ANTHROPIC_API_KEY) throw new HttpError(503, 'no-credentials', 'Set ANTHROPIC_API_KEY for the API process to run live investigations');
+          // A paid call: require a header a plain cross-site form cannot send, so another page cannot start runs.
+          if (req.headers['x-instant-client'] !== 'web') throw new HttpError(403, 'client-header', 'Send the x-instant-client: web header to start an investigation');
+          if (!opts.investigate && !process.env.ANTHROPIC_API_KEY) throw new HttpError(503, 'no-credentials', 'Set ANTHROPIC_API_KEY for the API process to run live investigations');
           const b = url.searchParams.get('baseline');
           const brec = b ? store.records.get(b) : undefined;
           if (b && !brec) throw new HttpError(400, 'bad-request', `baseline ${b} not found`);
+          if (investigating) throw new HttpError(409, 'busy', 'An investigation is already running; wait for it to finish');
+          investigating = true;
           let run;
           try {
-            run = await investigate({
+            run = await runInvestigation({
               ctx: { name: rec.id, model: getModel(store, rec.id), analysis: rec.analysis, baseline: brec ? { name: brec.id, model: getModel(store, brec.id), analysis: brec.analysis } : undefined },
             });
           } catch (e) {
             if (isCredentialError(e)) throw new HttpError(503, 'no-credentials', 'The API key was rejected; set a valid ANTHROPIC_API_KEY for the API process');
             throw e;
+          } finally {
+            investigating = false;
           }
           mkdirSync(join(store.dir, 'investigations'), { recursive: true });
           writeFileSync(join(store.dir, 'investigations', `${run.id}.json`), JSON.stringify(run));

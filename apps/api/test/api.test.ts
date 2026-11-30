@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/server.ts';
+import type { AppOptions } from '../src/server.ts';
 
 async function withServer(opts: { token?: string }, fn: (base: string) => Promise<void>) {
   const { handler } = createApp({ dataDir: mkdtempSync(join(tmpdir(), 'obs-')), token: opts.token });
@@ -80,9 +81,9 @@ test('read-only demo mode blocks writes and rate limit returns 429', async () =>
   }
 });
 
-async function withApp(opts: { readOnly?: boolean }, fn: (base: string, dataDir: string) => Promise<void>) {
+async function withApp(opts: Omit<AppOptions, 'dataDir'>, fn: (base: string, dataDir: string) => Promise<void>) {
   const dataDir = mkdtempSync(join(tmpdir(), 'obs-'));
-  const { handler } = createApp({ dataDir, readOnly: opts.readOnly });
+  const { handler } = createApp({ dataDir, ...opts });
   const srv = createServer((q, r) => void handler(q, r));
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   const port = (srv.address() as { port: number }).port;
@@ -116,17 +117,48 @@ test('recorded investigations are listed and served; ids are validated', async (
 
 test('live investigation: refused in read-only mode, 503 without credentials', async () => {
   await withApp({ readOnly: true }, async (base) => {
-    assert.equal((await fetch(`${base}/api/traces/sample-regression/investigate`, { method: 'POST' })).status, 403);
+    assert.equal((await fetch(`${base}/api/traces/sample-regression/investigate`, { method: 'POST', headers: CLIENT })).status, 403);
   });
   const saved = process.env.ANTHROPIC_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;
   try {
     await withApp({}, async (base) => {
-      const r = await fetch(`${base}/api/traces/sample-regression/investigate`, { method: 'POST' });
+      const r = await fetch(`${base}/api/traces/sample-regression/investigate`, { method: 'POST', headers: CLIENT });
       assert.equal(r.status, 503);
       assert.equal((await r.json()).error.code, 'no-credentials');
     });
   } finally {
     if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved;
   }
+});
+
+const CLIENT = { 'x-instant-client': 'web' };
+
+test('I4: live investigation needs the client header and runs one at a time', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let calls = 0;
+  const fake = (async (o: { ctx: { name: string } }) => {
+    calls++;
+    await gate;
+    return { id: 'run-fake-1', trace: { name: o.ctx.name } };
+  }) as unknown as AppOptions['investigate'];
+  await withApp({ investigate: fake }, async (base, dataDir) => {
+    const url = `${base}/api/traces/sample-regression/investigate`;
+    const plain = await fetch(url, { method: 'POST' });
+    assert.equal(plain.status, 403, 'a cross-site form post cannot set the header');
+    assert.equal((await plain.json()).error.code, 'client-header');
+    const first = fetch(url, { method: 'POST', headers: CLIENT });
+    await new Promise((r) => setTimeout(r, 50));
+    const second = await fetch(url, { method: 'POST', headers: CLIENT });
+    assert.equal(second.status, 409);
+    release();
+    const r = await first;
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).id, 'run-fake-1');
+    assert.equal(calls, 1);
+    assert.ok(readFileSync(join(dataDir, 'investigations', 'run-fake-1.json'), 'utf8').includes('run-fake-1'));
+    const again = await fetch(url, { method: 'POST', headers: CLIENT });
+    assert.equal(again.status, 200, 'the lock is released after a run');
+  });
 });

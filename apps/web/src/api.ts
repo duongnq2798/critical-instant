@@ -83,7 +83,7 @@ export const api = {
   investigations: () => req<{ items: RunSummary[] }>('/api/investigations').then((r) => r.items),
   investigation: (id: string) => req<InvestigationRun>(`/api/investigations/${encodeURIComponent(id)}`),
   investigate: (id: string, baseline?: string) =>
-    req<InvestigationRun>(`/api/traces/${encodeURIComponent(id)}/investigate${baseline ? `?baseline=${encodeURIComponent(baseline)}` : ''}`, { method: 'POST' }),
+    req<InvestigationRun>(`/api/traces/${encodeURIComponent(id)}/investigate${baseline ? `?baseline=${encodeURIComponent(baseline)}` : ''}`, { method: 'POST', headers: { 'x-instant-client': 'web' } }),
 };
 
 /** Per-thread state time, CPU occupancy and unobserved time in [from, to]; computed by the engine (query.ts). */
