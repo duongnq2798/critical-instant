@@ -53,7 +53,7 @@ Critical Instant does that reading deterministically:
 | HTTP API (local, optional bearer token) | [`apps/api`](apps/api) | ✅ tested |
 | MCP server — read-only tools for AI assistants | [`packages/mcp`](packages/mcp) | ✅ tested |
 | Claude Code skill | [`skills/critical-instant`](skills/critical-instant/SKILL.md) | ✅ |
-| On-target probe header + demo workload (C, QNX 8.0) | [`runtime/qnx-agent`](runtime/qnx-agent) | ✅ builds with `qcc` from SDP 8.0 for x86_64 and aarch64le, 0 warnings ([evidence](docs/evidence/QNX_BUILD.md)); ⚠️ not yet run on a target |
+| On-target probe header + demo workload (C, QNX 8.0) | [`runtime/qnx-agent`](runtime/qnx-agent) | ✅ builds with `qcc` from SDP 8.0 for x86_64 and aarch64le, 0 warnings ([evidence](docs/evidence/QNX_BUILD.md)); ✅ ran on QNX 8.0 (VirtualBox) and captured real traces ([evidence](docs/evidence/QNX_CAPTURE.md)) |
 
 ## Quick start (host: Windows, macOS or Linux)
 

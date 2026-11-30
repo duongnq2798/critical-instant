@@ -52,4 +52,4 @@ NEEDED: `libc.so.6`, `libgcc_s.so.1` (QNX 8.0 libc).
 
 ## Not yet shown here
 
-- Running `instant-demo` on a QNX 8.0 target and capturing a real kernel trace. The build host has no virtualization, so this needs a QEMU/VirtualBox image or a Raspberry Pi. Until then the bundled traces stay labelled **synthetic**.
+- Running on a target: see [QNX_CAPTURE.md](QNX_CAPTURE.md) (QNX 8.0 in VirtualBox, real traces captured).
