@@ -1,0 +1,229 @@
+{
+ "version": 1,
+ "id": "cc5ebb71-9dae-455a-a41d-fd79d6bf56e8",
+ "trace": {
+  "name": "slowServer-s11",
+  "provenance": "synthetic"
+ },
+ "baseline": {
+  "name": "baseline-s11"
+ },
+ "model": "claude-opus-5-5",
+ "startedAt": "2026-11-30T16:45:23.854Z",
+ "finishedAt": "2026-11-30T16:45:55.649Z",
+ "recorded": true,
+ "steps": [
+  {
+   "i": 1,
+   "tool": "overview",
+   "input": {},
+   "ok": true
+  },
+  {
+   "i": 2,
+   "tool": "finding",
+   "input": {
+    "id": "F003"
+   },
+   "ok": true
+  },
+  {
+   "i": 3,
+   "tool": "span_instances",
+   "input": {
+    "name": "control_cycle",
+    "order": "worst",
+    "limit": 3
+   },
+   "ok": true
+  },
+  {
+   "i": 4,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "4101:1"
+   },
+   "ok": true
+  },
+  {
+   "i": 5,
+   "tool": "thread_states",
+   "input": {
+    "thread": "4101:1",
+    "from_ns": 294002003,
+    "to_ns": 294390001
+   },
+   "ok": true,
+   "window": [
+    294002003,
+    294390001
+   ]
+  },
+  {
+   "i": 6,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 294002003,
+    "to_ns": 294390001
+   },
+   "ok": true,
+   "window": [
+    294002003,
+    294390001
+   ]
+  },
+  {
+   "i": 7,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "4102:1"
+   },
+   "ok": true
+  },
+  {
+   "i": 8,
+   "tool": "submit_report",
+   "input": {
+    "claims": 0
+   },
+   "ok": false
+  },
+  {
+   "i": 9,
+   "tool": "submit_report",
+   "input": {
+    "claims": 7
+   },
+   "ok": true
+  }
+ ],
+ "report": {
+  "summary": "The control loop got slower but still meets its deadline. The median control_cycle rose from 254998 ns to 313998 ns (+59 µs), and no cycle exceeded the 400 µs budget (worst was 387998 ns). The likely cause is the IPC server sensor_srv [4102:1]: its CPU use went from 3.85 % to 9.61 %. motor_ctrl [4101:1] waits for sensor_srv's reply once per cycle, so the extra server time is added to every cycle. CPU scheduling is not the problem: motor_ctrl's wait for a CPU stays at 3 µs or less.",
+  "cause": {
+   "category": "ipc_server",
+   "threads": [
+    "4102:1"
+   ],
+   "statement": "Each request now takes longer to handle in sensor_srv [4102:1] (prio 49, CPU 1). Its total CPU time is about 38.4 ms over 400 requests, roughly 96 µs per request, compared with an estimated ~38 µs in the baseline. motor_ctrl [4101:1] is blocked waiting for the reply for that whole time in every cycle, which accounts for the ~59 µs rise in the median cycle time."
+  },
+  "claims": [
+   {
+    "statement": "The median control_cycle time rose from 254998 ns in the baseline to 313998 ns.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "span control_cycle",
+     "metric": "p50",
+     "baseline": 254998,
+     "candidate": 313998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "254998 -> 313998"
+    }
+   },
+   {
+    "statement": "sensor_srv's CPU use rose from 3.85 % to 9.61 %.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "sensor_srv #1",
+     "metric": "CPU",
+     "baseline": 3.8460999612693065,
+     "candidate": 9.608630245108074
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "3.8460999612693065 -> 9.608630245108074"
+    }
+   },
+   {
+    "statement": "No control_cycle exceeded its 400 µs budget.",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "violations",
+     "value": 0
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 0
+    }
+   },
+   {
+    "statement": "The worst control_cycle, starting at 294002003, took 387998 ns.",
+    "assertion": {
+     "type": "span_duration",
+     "span": "control_cycle",
+     "start": 294002003,
+     "ns": 387998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 387998
+    }
+   },
+   {
+    "statement": "During that worst cycle, motor_ctrl was blocked waiting for a reply for 108000 ns.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "4101:1",
+     "state": "SEND_REPLY",
+     "from": 294002003,
+     "to": 294390001,
+     "ns": 108000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 108000
+    }
+   },
+   {
+    "statement": "During that same cycle, sensor_srv ran on CPU 1 for 107004 ns, covering motor_ctrl's reply wait.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "4102:1",
+     "cpu": 1,
+     "from": 294002003,
+     "to": 294390001,
+     "ns": 107004
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 107004
+    }
+   },
+   {
+    "statement": "motor_ctrl's longest wait for a CPU is only 3001 ns, so CPU scheduling does not explain the slowdown.",
+    "assertion": {
+     "type": "ready_latency",
+     "thread": "4101:1",
+     "percentile": "max",
+     "ns": 3001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 3001
+    }
+   }
+  ],
+  "interpretation": [
+   "sensor_srv's total CPU time (38.4 ms) is about the same as motor_ctrl's total reply-wait time (39.2 ms), so the extra cycle time is almost certainly spent inside sensor_srv's request handler. Lower-priority work such as telemetry and logger runs alongside but is not the cause. The ~38 µs baseline per-request figure is derived from the baseline CPU percentage, not measured directly.",
+   "The regression in logger's wait for a CPU (p99 269 µs → 327 µs) only matters for low-priority work. It is a side effect: sensor_srv's extra CPU time leaves less room on CPU 1.",
+   "The worst cycle is within 12 µs of the 400 µs budget, so there is very little headroom left. Any further slowdown in sensor_srv would cause deadline misses.",
+   "This trace is synthetic (simulated), not captured on QNX."
+  ],
+  "next_steps": [
+   "Profile sensor_srv's handler for the message motor_ctrl sends, and compare it with the baseline build to find the code or data change that roughly doubled its time per request.",
+   "Re-capture with the COMM event class enabled to confirm the exact client/server pairing.",
+   "Consider adding a per-request time budget for sensor_srv, or moving the slow work out of motor_ctrl's synchronous request path."
+  ],
+  "correctionRounds": 0
+ },
+ "stopReason": "report_accepted",
+ "usage": {
+  "inputTokens": 14,
+  "outputTokens": 3650,
+  "cacheReadTokens": 23727,
+  "cacheWriteTokens": 8226,
+  "costUsd": 0.1189
+ }
+}

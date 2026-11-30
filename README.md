@@ -51,9 +51,32 @@ Critical Instant does that reading deterministically:
 | CLI — `analyze`, `report`, `compare` (CI gate), `sample`, `doctor`, `serve` | [`packages/cli`](packages/cli) | ✅ |
 | Web workspace — diagnostics, budget line, timeline explorer, threads, regression gate, library | [`apps/web`](apps/web) | ✅ |
 | HTTP API (local, optional bearer token) | [`apps/api`](apps/api) | ✅ tested |
-| MCP server — read-only tools for AI assistants | [`packages/mcp`](packages/mcp) | ✅ tested |
+| MCP server — read-only tools for AI assistants, including `window_stats` and `verify_claims` | [`packages/mcp`](packages/mcp) | ✅ tested |
+| Investigator — Claude reads the trace through read-only tools; every factual claim is recomputed by the engine | [`packages/investigate`](packages/investigate) | ✅ tested; 8 of 8 ground-truth scenarios ([eval](docs/evidence/INVESTIGATE_EVAL.md)) |
 | Claude Code skill | [`skills/critical-instant`](skills/critical-instant/SKILL.md) | ✅ |
 | On-target probe header + demo workload (C, QNX 8.0) | [`runtime/qnx-agent`](runtime/qnx-agent) | ✅ builds with `qcc` from SDP 8.0 for x86_64 and aarch64le, 0 warnings ([evidence](docs/evidence/QNX_BUILD.md)); ✅ ran on QNX 8.0 (VirtualBox) and captured real traces ([evidence](docs/evidence/QNX_CAPTURE.md)) |
+
+## Investigate: an AI report where every number is checked
+
+The rules say *what* went wrong. `instant investigate` goes after *why*. Claude (`claude-opus-5-5`) walks the trace through read-only tools: overview, span instances, per-window state time, thread states. It then submits a report in which every factual statement carries a machine-checkable assertion, for example "thread 794651:3 was READY for 4.46 ms between t₁ and t₂". The engine recomputes each assertion from the trace and marks it **verified**, **contradicted** (with the real value) or **not checkable**. If a claim is contradicted, Claude gets one chance to correct it. Any claim still wrong after that stays in the report, struck through. Opinions are kept apart, under "Interpretation, not checked".
+
+```
+$ instant investigate regression.txt.gz --baseline baseline.txt.gz -o run.json
+Investigation of qnx80-vbox-regression.txt.gz (live) vs qnx80-vbox-baseline.txt.gz · claude-opus-5-5 · 14 tool calls · $0.22
+  [verified] control_cycle exceeded its 400 µs budget 416 times.
+  [verified] During the 4.77 ms miss starting at 1560258424 ns, control was READY for 4.46 ms.
+  [verified] In that same window, sensor ran for 4.39 ms on CPU 0.
+  [verified] 96.81 ms of that worst instance is unobserved.
+  ...
+```
+
+- **Measured, not claimed.**
+  - On 8 simulator scenarios with a known injected fault, the reported cause matched every time, and none of the 78 claims was contradicted ($0.98 in total).
+  - On the real QNX regression capture, Claude found one of the two changes the run made: the slower sensor server. It did not name the priority-55 load threads.
+  - The exact numbers and limits are in [INVESTIGATE_EVAL.md](docs/evidence/INVESTIGATE_EVAL.md).
+- **No key needed to see it.** The recorded runs in [`examples/investigations`](examples/investigations) appear in the web app under Investigate, labelled "Recorded run".
+- **Your own runs** need `ANTHROPIC_API_KEY` in your shell and cost about $0.05–0.25 each (measured on the bundled traces). Tools are read-only and the trace never leaves your machine except as tool results sent to the Claude API.
+- The same verifier is available to any AI assistant through the MCP tool `verify_claims`.
 
 ## Quick start (host: Windows, macOS or Linux)
 
@@ -61,7 +84,7 @@ Requires Node.js ≥ 22.18 (runs TypeScript directly, no build step) and pnpm.
 
 ```sh
 pnpm install
-pnpm test                         # 15 tests: parser (incl. a real QNX 8.0 trace), engine, API, MCP
+pnpm test                         # 42 tests: parser (incl. a real QNX 8.0 trace), engine, verifier, investigator, CLI, API, MCP
 node packages/cli/src/main.ts sample            # writes examples/traces/synthetic-*.txt
 node packages/cli/src/main.ts analyze examples/traces/synthetic-regression.txt
 pnpm build:web && pnpm api        # open http://127.0.0.1:8787

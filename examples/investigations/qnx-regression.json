@@ -1,0 +1,390 @@
+{
+ "version": 1,
+ "id": "88a0c280-a779-45ec-b6db-afb3e66c9ac2",
+ "trace": {
+  "name": "qnx-regression",
+  "provenance": "live"
+ },
+ "baseline": {
+  "name": "qnx-baseline"
+ },
+ "model": "claude-opus-5-5",
+ "startedAt": "2026-11-30T16:47:12.222Z",
+ "finishedAt": "2026-11-30T16:48:04.899Z",
+ "recorded": true,
+ "steps": [
+  {
+   "i": 1,
+   "tool": "overview",
+   "input": {},
+   "ok": true
+  },
+  {
+   "i": 2,
+   "tool": "span_instances",
+   "input": {
+    "name": "control_cycle",
+    "order": "worst",
+    "limit": 10
+   },
+   "ok": true
+  },
+  {
+   "i": 3,
+   "tool": "finding",
+   "input": {
+    "id": "F001"
+   },
+   "ok": true
+  },
+  {
+   "i": 4,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "794651:3"
+   },
+   "ok": true
+  },
+  {
+   "i": 5,
+   "tool": "thread_states",
+   "input": {
+    "thread": "794651:3",
+    "from_ns": 2042871589,
+    "to_ns": 2047814301
+   },
+   "ok": true,
+   "window": [
+    2042871589,
+    2047814301
+   ]
+  },
+  {
+   "i": 6,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 2042871589,
+    "to_ns": 2047814301
+   },
+   "ok": true,
+   "window": [
+    2042871589,
+    2047814301
+   ]
+  },
+  {
+   "i": 7,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 1560258424,
+    "to_ns": 1565026274
+   },
+   "ok": true,
+   "window": [
+    1560258424,
+    1565026274
+   ]
+  },
+  {
+   "i": 8,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 2590343636,
+    "to_ns": 2595042827
+   },
+   "ok": true,
+   "window": [
+    2590343636,
+    2595042827
+   ]
+  },
+  {
+   "i": 9,
+   "tool": "thread_states",
+   "input": {
+    "thread": "794651:3",
+    "from_ns": 2590343636,
+    "to_ns": 2595042827
+   },
+   "ok": true,
+   "window": [
+    2590343636,
+    2595042827
+   ]
+  },
+  {
+   "i": 10,
+   "tool": "thread_states",
+   "input": {
+    "thread": "794651:2",
+    "from_ns": 2590343636,
+    "to_ns": 2595042827
+   },
+   "ok": true,
+   "window": [
+    2590343636,
+    2595042827
+   ]
+  },
+  {
+   "i": 11,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "794651:2"
+   },
+   "ok": true
+  },
+  {
+   "i": 12,
+   "tool": "thread_states",
+   "input": {
+    "thread": "794651:3",
+    "from_ns": 1560258424,
+    "to_ns": 1565026274
+   },
+   "ok": true,
+   "window": [
+    1560258424,
+    1565026274
+   ]
+  },
+  {
+   "i": 13,
+   "tool": "thread_states",
+   "input": {
+    "thread": "794651:2",
+    "from_ns": 1560258424,
+    "to_ns": 1565026274
+   },
+   "ok": true,
+   "window": [
+    1560258424,
+    1565026274
+   ]
+  },
+  {
+   "i": 14,
+   "tool": "submit_report",
+   "input": {
+    "claims": 13
+   },
+   "ok": true
+  }
+ ],
+ "report": {
+  "summary": "control_cycle (794651:3, 400 µs budget) missed its budget 416 times in the regression trace. That is 14.1% of cycles, up from 7.04% in the baseline. The longest instances (up to 106 ms) mostly fall in unobserved time, when no CPU recorded any events (probably hypervisor stalls), so they can't be blamed on any thread. The worst fully observed misses (about 4.7–4.9 ms) look different. In two of them, control sends to the sensor thread (794651:2) and gets its reply quickly. It then stays READY for 3.8–4.5 ms on the same CPU while sensor, at the same priority 50, keeps running about 4.4 ms after replying. In the third, control itself ran for 4.53 ms. Compared with the baseline, sensor's CPU use went from 11.6% to 16.7%, which fits sensor doing more work per cycle.",
+  "cause": {
+   "category": "preemption",
+   "threads": [
+    "794651:2"
+   ],
+   "statement": "In the worst fully observed misses, instant-demo/control (794651:3, prio 50) sits READY for several ms while instant-demo/sensor (794651:2, also prio 50) runs about 4.4 ms on the same CPU. Sensor is the server control sends its request to, and it keeps running after it replies. Sensor's CPU use rose from 11.6% to 16.7% compared with the baseline. The largest span durations are mostly unobserved time (no events on any CPU) and are not attributed to any thread."
+  },
+  "claims": [
+   {
+    "statement": "control_cycle exceeded its 400 µs budget 416 times.",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "violations",
+     "value": 416
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 416
+    }
+   },
+   {
+    "statement": "The control_cycle budget violation rate rose from 7.04% in the baseline to 14.10%.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "span control_cycle",
+     "metric": "budget violation rate",
+     "baseline": 7.043286867204696,
+     "candidate": 14.101694915254237
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "7.043286867204696 -> 14.101694915254237"
+    }
+   },
+   {
+    "statement": "The worst control_cycle instance took 106.14 ms.",
+    "assertion": {
+     "type": "span_duration",
+     "span": "control_cycle",
+     "start": 3837122546.359052,
+     "ns": 106139082.12752438
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 106139082.12752438
+    }
+   },
+   {
+    "statement": "96.81 ms of that worst instance is unobserved.",
+    "assertion": {
+     "type": "unobserved",
+     "from": 3837122546.359052,
+     "to": 3943261628.4865766,
+     "ns": 96808635.31907034
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 96808635.31907034
+    }
+   },
+   {
+    "statement": "In total, 1.52 s of the 4 s trace is unobserved.",
+    "assertion": {
+     "type": "unobserved",
+     "from": 0,
+     "to": 3999969545.612161,
+     "ns": 1519864082.9675386
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 1519864082.9675386
+    }
+   },
+   {
+    "statement": "During the 4.77 ms miss starting at 1560258424 ns, control was READY for 4.46 ms.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "794651:3",
+     "state": "READY",
+     "from": 1560258424,
+     "to": 1565026274,
+     "ns": 4461221.686614752
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 4461221.686614752
+    }
+   },
+   {
+    "statement": "In that same window, sensor ran for 4.39 ms on CPU 0.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "794651:2",
+     "cpu": 0,
+     "from": 1560258424,
+     "to": 1565026274,
+     "ns": 4394706.737916231
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 4394706.737916231
+    }
+   },
+   {
+    "statement": "In that same window, control was kept off the CPU by sensor.",
+    "assertion": {
+     "type": "preempted_by",
+     "victim": "794651:3",
+     "culprit": "794651:2",
+     "from": 1560474061,
+     "to": 1564768680
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 4294618.758206844,
+     "note": "ns the culprit was RUNNING while the victim was READY"
+    }
+   },
+   {
+    "statement": "During the 4.70 ms miss starting at 2590343636 ns, control was READY for 3.80 ms.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "794651:3",
+     "state": "READY",
+     "from": 2590343636,
+     "to": 2595042827,
+     "ns": 3799501.0859150887
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 3799501.0859150887
+    }
+   },
+   {
+    "statement": "In that window, sensor ran for 4.47 ms on CPU 1.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "794651:2",
+     "cpu": 1,
+     "from": 2590343636,
+     "to": 2595042827,
+     "ns": 4469293.422659874
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 4469293.422659874
+    }
+   },
+   {
+    "statement": "In the worst fully observed miss (4.94 ms, starting at 2042871589 ns), control itself was RUNNING for 4.53 ms.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "794651:3",
+     "state": "RUNNING",
+     "from": 2042871589,
+     "to": 2047814301,
+     "ns": 4531507.096450567
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 4531507.096450567
+    }
+   },
+   {
+    "statement": "Sensor's CPU use rose from 11.64% in the baseline to 16.70%.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "instant-demo/sensor #2",
+     "metric": "CPU",
+     "baseline": 11.641872406857914,
+     "candidate": 16.701388610352893
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "11.641872406857914 -> 16.701388610352893"
+    }
+   },
+   {
+    "statement": "Control's worst wait for a CPU (READY latency) was 11.04 ms.",
+    "assertion": {
+     "type": "ready_latency",
+     "thread": "794651:3",
+     "percentile": "max",
+     "ns": 11039252.547697067
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 11039252.547697067
+    }
+   }
+  ],
+  "interpretation": [
+   "The pattern in the worst observed misses: control sends to sensor and waits about 0.1–0.7 ms for the reply. Sensor then keeps running for more than 4 ms after replying, at the same priority 50 on the same CPU, and control stays READY until sensor finishes. The likely regression is a larger amount of work in sensor after it replies, which matches its higher CPU use.",
+   "In the 2590–2595 ms window the other CPU was almost idle (921 ns busy), yet control did not move to it. In the 1560–1565 ms window, CPU 1 was busy only 0.17 ms while control waited on CPU 0. Also, tracelogger stayed READY for the whole window. One explanation is that the idle-looking vCPU was itself stalled by VirtualBox; another is a runmask or affinity restriction. The trace cannot tell these apart.",
+   "The 4.94 ms miss where control was RUNNING for 4.53 ms could be longer control work. It could also be a hypervisor stall shorter than the 5 ms gap threshold hidden inside RUNNING time. On a VirtualBox guest, the two can't be separated.",
+   "The largest span durations (106, 82, 74 ms) are mostly unobserved. Treat them as virtualization artifacts, not application behaviour; 38% of the trace is unobserved."
+  ],
+  "next_steps": [
+   "Profile sensor (794651:2) between MsgReply and its next MsgReceive and compare with the baseline build to find the extra work.",
+   "Consider giving control a higher priority than sensor, or moving sensor's post-reply processing to a lower-priority thread.",
+   "Check the runmasks of control and sensor to see why control didn't move to the idle CPU.",
+   "Repeat the measurement on bare metal or with a pinned or dedicated VM so hypervisor stalls (38% unobserved) don't hide the real worst case."
+  ],
+  "correctionRounds": 0
+ },
+ "stopReason": "report_accepted",
+ "usage": {
+  "inputTokens": 18,
+  "outputTokens": 5845,
+  "cacheReadTokens": 73598,
+  "cacheWriteTokens": 18228,
+  "costUsd": 0.2228
+ }
+}

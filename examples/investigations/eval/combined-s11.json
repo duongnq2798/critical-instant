@@ -1,0 +1,389 @@
+{
+ "version": 1,
+ "id": "64327d7a-31e0-4ed3-9db3-43828b5ceaed",
+ "trace": {
+  "name": "combined-s11",
+  "provenance": "synthetic"
+ },
+ "baseline": {
+  "name": "baseline-s11"
+ },
+ "model": "claude-opus-5-5",
+ "startedAt": "2026-11-30T16:45:56.167Z",
+ "finishedAt": "2026-11-30T16:46:34.734Z",
+ "recorded": true,
+ "steps": [
+  {
+   "i": 1,
+   "tool": "overview",
+   "input": {},
+   "ok": true
+  },
+  {
+   "i": 2,
+   "tool": "finding",
+   "input": {
+    "id": "F001"
+   },
+   "ok": true
+  },
+  {
+   "i": 3,
+   "tool": "finding",
+   "input": {
+    "id": "F002"
+   },
+   "ok": true
+  },
+  {
+   "i": 4,
+   "tool": "finding",
+   "input": {
+    "id": "F008"
+   },
+   "ok": true
+  },
+  {
+   "i": 5,
+   "tool": "span_instances",
+   "input": {
+    "name": "control_cycle",
+    "order": "worst",
+    "limit": 15
+   },
+   "ok": true
+  },
+  {
+   "i": 6,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 112001003,
+    "to_ns": 113162001
+   },
+   "ok": true,
+   "window": [
+    112001003,
+    113162001
+   ]
+  },
+  {
+   "i": 7,
+   "tool": "thread_states",
+   "input": {
+    "thread": "4101:1",
+    "from_ns": 112001003,
+    "to_ns": 113162001
+   },
+   "ok": true,
+   "window": [
+    112001003,
+    113162001
+   ]
+  },
+  {
+   "i": 8,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "4102:1"
+   },
+   "ok": true
+  },
+  {
+   "i": 9,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "4106:2"
+   },
+   "ok": true
+  },
+  {
+   "i": 10,
+   "tool": "thread_states",
+   "input": {
+    "thread": "4101:1",
+    "from_ns": 238001003,
+    "to_ns": 238376999
+   },
+   "ok": true,
+   "window": [
+    238001003,
+    238376999
+   ]
+  },
+  {
+   "i": 11,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "4106:1"
+   },
+   "ok": true
+  },
+  {
+   "i": 12,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 0,
+    "to_ns": 399999002
+   },
+   "ok": true,
+   "window": [
+    0,
+    399999002
+   ]
+  },
+  {
+   "i": 13,
+   "tool": "submit_report",
+   "input": {
+    "claims": 15
+   },
+   "ok": true
+  }
+ ],
+ "report": {
+  "summary": "Control-loop timing got clearly worse. control_cycle (motor_ctrl 4101:1, 400 µs budget) went from 0 misses in the baseline to 13 of 399 cycles (3.26 %). p99 rose from 302 µs to 1.027 ms, max from 343 µs to 1.161 ms, and p50 from 255 µs to 311 µs. The misses happen because camera_pipeline (pid 4106) preempts the loop. Its two threads, 4106:1 and 4106:2, run at priority 55, above motor_ctrl's 50, and burst on both CPUs at once, so motor_ctrl sits READY for up to 842 µs. A second, smaller regression: sensor_srv (4102:1), the server motor_ctrl calls each cycle, more than doubled its CPU use (3.85 % → 9.52 %). That fits the higher median cycle time but does not cause the misses. No time in the trace was unobserved, and the trace is synthetic (simulated), not captured live.",
+  "cause": {
+   "category": "preemption",
+   "threads": [
+    "4106:1",
+    "4106:2"
+   ],
+   "statement": "camera_pipeline's threads 4106:1 and 4106:2 run at priority 55, above motor_ctrl (4101:1) at 50. They burst for roughly 850 µs on both CPUs at the same time, so motor_ctrl has no CPU to run on and waits READY. In the worst cycle it waited 845 µs, and the cycle took 1.161 ms. The scheduler is doing what the priorities say, so the fix is in priority assignment or CPU placement. Separately, more time in sensor_srv (4102:1) per cycle probably explains the higher median."
+  },
+  "claims": [
+   {
+    "statement": "Worst control_cycle instance took 1160998 ns starting at 112001003.",
+    "assertion": {
+     "type": "span_duration",
+     "span": "control_cycle",
+     "start": 112001003,
+     "ns": 1160998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 1160998
+    }
+   },
+   {
+    "statement": "control_cycle exceeded its budget 13 times.",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "violations",
+     "value": 13
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 13
+    }
+   },
+   {
+    "statement": "control_cycle p99 regressed from 301998 ns to 1026998 ns versus baseline.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "span control_cycle",
+     "metric": "p99",
+     "baseline": 301998,
+     "candidate": 1026998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "301998 -> 1026998"
+    }
+   },
+   {
+    "statement": "control_cycle max regressed from 342998 ns to 1160998 ns.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "span control_cycle",
+     "metric": "max",
+     "baseline": 342998,
+     "candidate": 1160998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "342998 -> 1160998"
+    }
+   },
+   {
+    "statement": "control_cycle p50 rose from 254998 ns to 310998 ns.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "span control_cycle",
+     "metric": "p50",
+     "baseline": 254998,
+     "candidate": 310998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "254998 -> 310998"
+    }
+   },
+   {
+    "statement": "Budget violation rate went from 0% to 3.26%.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "span control_cycle",
+     "metric": "budget violation rate",
+     "baseline": 0,
+     "candidate": 3.258145363408521
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "0 -> 3.258145363408521"
+    }
+   },
+   {
+    "statement": "motor_ctrl READY latency max went from 3001 ns to 842000 ns.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "motor_ctrl #1",
+     "metric": "ready latency max",
+     "baseline": 3001,
+     "candidate": 842000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "3001 -> 842000"
+    }
+   },
+   {
+    "statement": "motor_ctrl was READY for 845000 ns inside the worst cycle.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "4101:1",
+     "state": "READY",
+     "from": 112001003,
+     "to": 113162001,
+     "ns": 845000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 845000
+    }
+   },
+   {
+    "statement": "camera_pipeline 4106:2 ran 854999 ns on CPU 0 during the worst cycle.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "4106:2",
+     "cpu": 0,
+     "from": 112001003,
+     "to": 113162001,
+     "ns": 854999
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 854999
+    }
+   },
+   {
+    "statement": "camera_pipeline 4106:1 ran 843000 ns on CPU 1 during the worst cycle.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "4106:1",
+     "cpu": 1,
+     "from": 112001003,
+     "to": 113162001,
+     "ns": 843000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 843000
+    }
+   },
+   {
+    "statement": "motor_ctrl was preempted by camera_pipeline 4106:2 during its longest READY interval.",
+    "assertion": {
+     "type": "preempted_by",
+     "victim": "4101:1",
+     "culprit": "4106:2",
+     "from": 112307001,
+     "to": 113149001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 841999,
+     "note": "ns the culprit was RUNNING while the victim was READY"
+    }
+   },
+   {
+    "statement": "motor_ctrl was preempted by camera_pipeline 4106:1 during its longest READY interval.",
+    "assertion": {
+     "type": "preempted_by",
+     "victim": "4101:1",
+     "culprit": "4106:1",
+     "from": 112307001,
+     "to": 113149001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 841001,
+     "note": "ns the culprit was RUNNING while the victim was READY"
+    }
+   },
+   {
+    "statement": "sensor_srv CPU rose from 3.85% to 9.52%.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "sensor_srv #1",
+     "metric": "CPU",
+     "baseline": 3.8460999612693065,
+     "candidate": 9.519352000783242
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "3.8460999612693065 -> 9.519352000783242"
+    }
+   },
+   {
+    "statement": "In a typical in-budget cycle motor_ctrl was REPLY-blocked for 107000 ns.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "4101:1",
+     "state": "SEND_REPLY",
+     "from": 238001003,
+     "to": 238376999,
+     "ns": 107000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 107000
+    }
+   },
+   {
+    "statement": "No unobserved time in the trace.",
+    "assertion": {
+     "type": "unobserved",
+     "from": 0,
+     "to": 399999002,
+     "ns": 0
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 0
+    }
+   }
+  ],
+  "interpretation": [
+   "The budget misses all have the same cause. camera_pipeline runs at priority 55 on both cores at once, so motor_ctrl (priority 50) cannot run anywhere. The scheduler is following the priorities correctly; the misses come from how camera_pipeline was given its priority and CPUs. The misses repeat about every 15 ms, which looks like camera_pipeline's own frame or burst period.",
+   "The rise in the median cycle time (255 → 311 µs) does not come from preemption. The likely cause is longer per-cycle REPLY waits on sensor_srv (4102:1), whose CPU use more than doubled. I don't have per-cycle REPLY time from the baseline, so this part is a hypothesis.",
+   "Even with a slower sensor_srv, in-budget cycles still have margin (about 376 µs worst against 400 µs), so camera_pipeline preemption is what breaks the budget. Lower-priority threads (logger, hmi, telemetry) also wait longer for a CPU, which is a side effect of the same CPU pressure."
+  ],
+  "next_steps": [
+   "Drop camera_pipeline below motor_ctrl's priority, or pin both of its threads to one CPU with a runmask so motor_ctrl always has a CPU. Adaptive partitioning is another option.",
+   "Find out why sensor_srv's per-request cost grew: compare its handler between the two builds and capture with COMM events on to pair client and server exactly.",
+   "Re-run the comparison after the change to confirm violations return to 0 and p99 drops back near 300 µs.",
+   "Validate on a live QNX capture, since this trace is synthetic."
+  ],
+  "correctionRounds": 0
+ },
+ "stopReason": "report_accepted",
+ "usage": {
+  "inputTokens": 14,
+  "outputTokens": 4489,
+  "cacheReadTokens": 33244,
+  "cacheWriteTokens": 12944,
+  "costUsd": 0.1612
+ }
+}
