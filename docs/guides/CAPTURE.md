@@ -7,7 +7,7 @@ A step-by-step guide: instrument a periodic task, capture a kernel trace on QNX 
 - A QNX 8.0 target: a QEMU x86_64 image, or a Raspberry Pi 4/5
 - Node.js ≥ 22.18 and pnpm on the host
 
-> Status: this guide's on-target steps are written against the SDP 8.0 documentation and have not yet been run end to end. Outputs shown below come from the simulated demo traces.
+> Status: steps 2–4 were run end to end on QNX 8.0 x86_64 in VirtualBox on 2026-11-30 ([evidence](../evidence/QNX_CAPTURE.md)); there, `/data` was too small, so `INSTANT_OUT=/dev/shmem` was set for the capture script. Example outputs further down come from the simulated demo traces, as labelled. The Raspberry Pi path builds but has not been run.
 
 ## 1. Instrument the deadline-bound code
 
