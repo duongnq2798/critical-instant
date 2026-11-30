@@ -1,0 +1,226 @@
+{
+ "version": 1,
+ "id": "e6d4a86d-cf2d-4474-9742-3f6ad454f214",
+ "trace": {
+  "name": "slowServer-s7",
+  "provenance": "synthetic"
+ },
+ "baseline": {
+  "name": "baseline-s7"
+ },
+ "model": "claude-opus-5-5",
+ "startedAt": "2026-11-30T16:43:08.847Z",
+ "finishedAt": "2026-11-30T16:43:33.859Z",
+ "recorded": true,
+ "steps": [
+  {
+   "i": 1,
+   "tool": "overview",
+   "input": {},
+   "ok": true
+  },
+  {
+   "i": 2,
+   "tool": "finding",
+   "input": {
+    "id": "F003"
+   },
+   "ok": true
+  },
+  {
+   "i": 3,
+   "tool": "span_instances",
+   "input": {
+    "name": "control_cycle",
+    "order": "worst",
+    "limit": 3
+   },
+   "ok": true
+  },
+  {
+   "i": 4,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 22002003,
+    "to_ns": 22388001
+   },
+   "ok": true,
+   "window": [
+    22002003,
+    22388001
+   ]
+  },
+  {
+   "i": 5,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "4101:1"
+   },
+   "ok": true
+  },
+  {
+   "i": 6,
+   "tool": "submit_report",
+   "input": {
+    "claims": 9
+   },
+   "ok": true
+  }
+ ],
+ "report": {
+  "summary": "control_cycle (motor_ctrl 4101:1) got slower but still makes its 400 µs budget: 0 of 399 cycles missed. p50 went from 255998 to 312998 ns and p99 from 293998 to 356998 ns. The worst cycle was 385998 ns. Inside it, motor_ctrl spent 109000 ns blocked in REPLY, and sensor_srv (4102:1) ran for 107003 ns of that time. sensor_srv's CPU use went from 3.84% to 9.62%. The likely cause is the server taking longer to handle each request, not preemption: motor_ctrl's longest wait for a CPU is only 3001 ns.",
+  "cause": {
+   "category": "ipc_server",
+   "threads": [
+    "4102:1"
+   ],
+   "statement": "sensor_srv (4102:1) now takes longer to handle motor_ctrl's requests. Its CPU use rose from 3.84% to 9.62%, and motor_ctrl waits in REPLY for up to about 111 µs per request. That pushes control_cycle p50 and p99 up by about 57–63 µs. No cycle goes over the 400 µs budget yet."
+  },
+  "claims": [
+   {
+    "statement": "control_cycle p50 rose from 255998 ns to 312998 ns compared with the baseline.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "span control_cycle",
+     "metric": "p50",
+     "baseline": 255998,
+     "candidate": 312998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "255998 -> 312998"
+    }
+   },
+   {
+    "statement": "control_cycle p99 rose from 293998 ns to 356998 ns.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "span control_cycle",
+     "metric": "p99",
+     "baseline": 293998,
+     "candidate": 356998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "293998 -> 356998"
+    }
+   },
+   {
+    "statement": "sensor_srv CPU use rose from 3.84% to 9.62%.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "sensor_srv #1",
+     "metric": "CPU",
+     "baseline": 3.8391075241108936,
+     "candidate": 9.615627030057015
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "3.8391075241108936 -> 9.615627030057015"
+    }
+   },
+   {
+    "statement": "No control_cycle instance exceeded its 400 µs budget.",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "violations",
+     "value": 0
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 0
+    }
+   },
+   {
+    "statement": "The worst control_cycle took 385998 ns, starting at 22002003.",
+    "assertion": {
+     "type": "span_duration",
+     "span": "control_cycle",
+     "start": 22002003,
+     "ns": 385998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 385998
+    }
+   },
+   {
+    "statement": "During the worst cycle, motor_ctrl was blocked in SEND/REPLY for 109000 ns.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "4101:1",
+     "state": "SEND_REPLY",
+     "from": 22002003,
+     "to": 22388001,
+     "ns": 109000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 109000
+    }
+   },
+   {
+    "statement": "During the worst cycle, sensor_srv ran for 107003 ns on CPU 1.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "4102:1",
+     "cpu": 1,
+     "from": 22002003,
+     "to": 22388001,
+     "ns": 107003
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 107003
+    }
+   },
+   {
+    "statement": "motor_ctrl's longest wait for a CPU is 3001 ns, so preemption is not the cause.",
+    "assertion": {
+     "type": "ready_latency",
+     "thread": "4101:1",
+     "percentile": "max",
+     "ns": 3001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 3001
+    }
+   },
+   {
+    "statement": "The worst cycle has no unobserved time.",
+    "assertion": {
+     "type": "unobserved",
+     "from": 22002003,
+     "to": 22388001,
+     "ns": 0
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 0
+    }
+   }
+  ],
+  "interpretation": [
+   "Each control cycle is a synchronous send to sensor_srv. motor_ctrl's own CPU-wait time is tiny, so the extra ~57–63 µs per cycle very probably comes from sensor_srv spending more time on each request.",
+   "Pairing motor_ctrl's requests with sensor_srv is an inference from which threads ran during the wait (confidence 0.7). The trace has no COMM events to pair them exactly.",
+   "Worst-case headroom has shrunk to about 14 µs below the budget, so a little more server slowdown would cause misses.",
+   "The hmi wait-for-CPU regression (178 → 248 µs) is in a lower-priority thread and does not affect the control loop. It is probably a side effect of the extra sensor_srv CPU load. The trace is synthetic."
+  ],
+  "next_steps": [
+   "Capture again with the COMM class enabled to confirm that motor_ctrl's requests go to sensor_srv.",
+   "Profile sensor_srv's handler for the request type on the control path and find what changed since the baseline.",
+   "Add a regression gate on control_cycle p99, not just on budget misses."
+  ],
+  "correctionRounds": 0
+ },
+ "stopReason": "report_accepted",
+ "usage": {
+  "inputTokens": 12,
+  "outputTokens": 2741,
+  "cacheReadTokens": 16550,
+  "cacheWriteTokens": 7153,
+  "costUsd": 0.0939
+ }
+}

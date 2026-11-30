@@ -4,6 +4,11 @@
   "description": "instant — analyze, report and regression-gate QNX kernel traces",
   "type": "module",
   "license": "Apache-2.0",
-  "bin": { "instant": "./src/main.ts" },
-  "dependencies": { "@critical-instant/trace-engine": "workspace:*" }
+  "bin": {
+    "instant": "./src/main.ts"
+  },
+  "dependencies": {
+    "@critical-instant/investigate": "workspace:*",
+    "@critical-instant/trace-engine": "workspace:*"
+  }
 }

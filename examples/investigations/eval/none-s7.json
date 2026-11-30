@@ -1,0 +1,163 @@
+{
+ "version": 1,
+ "id": "39c4dbe3-7930-4171-ae6a-265db0526224",
+ "trace": {
+  "name": "none-s7",
+  "provenance": "synthetic"
+ },
+ "baseline": {
+  "name": "baseline-s7"
+ },
+ "model": "claude-opus-5-5",
+ "startedAt": "2026-11-30T16:42:21.723Z",
+ "finishedAt": "2026-11-30T16:42:38.900Z",
+ "recorded": true,
+ "steps": [
+  {
+   "i": 1,
+   "tool": "overview",
+   "input": {},
+   "ok": true
+  },
+  {
+   "i": 2,
+   "tool": "finding",
+   "input": {
+    "id": "F001"
+   },
+   "ok": true
+  },
+  {
+   "i": 3,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "4101:1"
+   },
+   "ok": true
+  },
+  {
+   "i": 4,
+   "tool": "span_instances",
+   "input": {
+    "name": "control_cycle",
+    "order": "worst",
+    "limit": 3
+   },
+   "ok": true
+  },
+  {
+   "i": 5,
+   "tool": "submit_report",
+   "input": {
+    "claims": 6
+   },
+   "ok": true
+  }
+ ],
+ "report": {
+  "summary": "Nothing meaningful got worse. In none-s7, all 399 control_cycle spans (motor_ctrl 4101:1) stayed within the 400 µs budget. The worst took 332998 ns. The baseline comparison passed with no regressions, and the trace has no unobserved time. The only finding is informational: the low-priority logger 4104:1 waited up to 2.68 ms for a CPU. This does not affect the control loop.",
+  "cause": {
+   "category": "none",
+   "threads": [],
+   "statement": "The control loop did not regress against baseline-s7: there are no budget misses and the baseline comparison found no regressions. The logger's long waits for a CPU happen because higher-priority threads are running, which is correct scheduling and does not affect motor_ctrl's timing."
+  },
+  "claims": [
+   {
+    "statement": "control_cycle has 399 instances in the trace",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "count",
+     "value": 399
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 399
+    }
+   },
+   {
+    "statement": "No control_cycle instance exceeded its 400 µs budget",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "violations",
+     "value": 0
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 0
+    }
+   },
+   {
+    "statement": "The worst control_cycle, starting at 38001003 ns, lasted 332998 ns",
+    "assertion": {
+     "type": "span_duration",
+     "span": "control_cycle",
+     "start": 38001003,
+     "ns": 332998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 332998
+    }
+   },
+   {
+    "statement": "motor_ctrl 4101:1 waits at most 3001 ns for a CPU",
+    "assertion": {
+     "type": "ready_latency",
+     "thread": "4101:1",
+     "percentile": "max",
+     "ns": 3001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 3001
+    }
+   },
+   {
+    "statement": "The logger 4104:1 waits at most about 2.68 ms for a CPU",
+    "assertion": {
+     "type": "ready_latency",
+     "thread": "4104:1",
+     "percentile": "max",
+     "ns": 2680000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 2680000
+    }
+   },
+   {
+    "statement": "The trace has no unobserved time",
+    "assertion": {
+     "type": "unobserved",
+     "from": 0,
+     "to": 399997002,
+     "ns": 0
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 0
+    }
+   }
+  ],
+  "interpretation": [
+   "The control loop's worst cycle (333 µs) leaves about 17% of the 400 µs budget unused, and motor_ctrl never waits more than about 3 µs for a CPU. Its timing looks healthy.",
+   "The logger's wait is ordinary priority-based scheduling: telemetry (prio 30), hmi (prio 20) and motor_ctrl (prio 50) were running on the CPUs at the time. This only matters if the logger has its own deadline.",
+   "This trace is synthetic (simulated), not captured on a real QNX system."
+  ],
+  "next_steps": [
+   "No action needed for the control loop.",
+   "If the logger's delay matters, consider adaptive partitioning or a runmask (pinning it to a CPU) for logger 4104:1."
+  ],
+  "correctionRounds": 0
+ },
+ "stopReason": "report_accepted",
+ "usage": {
+  "inputTokens": 12,
+  "outputTokens": 1735,
+  "cacheReadTokens": 15246,
+  "cacheWriteTokens": 5628,
+  "costUsd": 0.0659
+ }
+}

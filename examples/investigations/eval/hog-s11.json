@@ -1,0 +1,406 @@
+{
+ "version": 1,
+ "id": "cf155f57-9b1d-438b-8f34-d4fe1339c09e",
+ "trace": {
+  "name": "hog-s11",
+  "provenance": "synthetic"
+ },
+ "baseline": {
+  "name": "baseline-s11"
+ },
+ "model": "claude-opus-5-5",
+ "startedAt": "2026-11-30T16:44:23.175Z",
+ "finishedAt": "2026-11-30T16:45:22.443Z",
+ "recorded": true,
+ "steps": [
+  {
+   "i": 1,
+   "tool": "overview",
+   "input": {},
+   "ok": true
+  },
+  {
+   "i": 2,
+   "tool": "finding",
+   "input": {
+    "id": "F004"
+   },
+   "ok": true
+  },
+  {
+   "i": 3,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "4101:1"
+   },
+   "ok": true
+  },
+  {
+   "i": 4,
+   "tool": "span_instances",
+   "input": {
+    "name": "control_cycle",
+    "order": "worst",
+    "limit": 5
+   },
+   "ok": true
+  },
+  {
+   "i": 5,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 0,
+    "to_ns": 399997002
+   },
+   "ok": true,
+   "window": [
+    0,
+    399997002
+   ]
+  },
+  {
+   "i": 6,
+   "tool": "thread_states",
+   "input": {
+    "thread": "4106:1",
+    "from_ns": 0,
+    "to_ns": 399997002
+   },
+   "ok": true,
+   "window": [
+    0,
+    399997002
+   ]
+  },
+  {
+   "i": 7,
+   "tool": "thread_states",
+   "input": {
+    "thread": "4101:1",
+    "from_ns": 187000000,
+    "to_ns": 189000000
+   },
+   "ok": true,
+   "window": [
+    187000000,
+    189000000
+   ]
+  },
+  {
+   "i": 8,
+   "tool": "thread_states",
+   "input": {
+    "thread": "4106:2",
+    "from_ns": 187000000,
+    "to_ns": 189000000
+   },
+   "ok": true,
+   "window": [
+    187000000,
+    189000000
+   ]
+  },
+  {
+   "i": 9,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 180000000,
+    "to_ns": 180360000
+   },
+   "ok": true,
+   "window": [
+    180000000,
+    180360000
+   ]
+  },
+  {
+   "i": 10,
+   "tool": "thread_states",
+   "input": {
+    "thread": "4101:1",
+    "from_ns": 180000000,
+    "to_ns": 180400000
+   },
+   "ok": true,
+   "window": [
+    180000000,
+    180400000
+   ]
+  },
+  {
+   "i": 11,
+   "tool": "thread_states",
+   "input": {
+    "thread": "4106:2",
+    "from_ns": 0,
+    "to_ns": 399997002
+   },
+   "ok": true,
+   "window": [
+    0,
+    399997002
+   ]
+  },
+  {
+   "i": 12,
+   "tool": "thread_states",
+   "input": {
+    "thread": "4101:1",
+    "from_ns": 322900000,
+    "to_ns": 323700000
+   },
+   "ok": true,
+   "window": [
+    322900000,
+    323700000
+   ]
+  },
+  {
+   "i": 13,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 323000001,
+    "to_ns": 323228002
+   },
+   "ok": true,
+   "window": [
+    323000001,
+    323228002
+   ]
+  },
+  {
+   "i": 14,
+   "tool": "span_instances",
+   "input": {
+    "name": "control_cycle",
+    "order": "first",
+    "limit": 399
+   },
+   "ok": true
+  },
+  {
+   "i": 15,
+   "tool": "submit_report",
+   "input": {
+    "claims": 13
+   },
+   "ok": true
+  }
+ ],
+ "report": {
+  "summary": "The control loop (motor_ctrl 4101:1, control_cycle span) still meets its 400 µs budget: 0 of 399 cycles went over, and the longest took 348998 ns. What got worse is the delay before the loop starts each cycle. Its longest wait for a CPU after waking went from 3001 ns in the baseline to 228000 ns, and its p99 went from 3001 to 63000 ns. The worst case was at about 323.0 ms. motor_ctrl woke at 323000001 and waited 228000 ns because both CPUs were running the two camera_pipeline threads (4106:1 and 4106:2, priority 55, higher than motor_ctrl's 50). The camera threads wake every 15 ms at about x.303 ms and run for about 0.5–0.95 ms. When both are still running at the next 1 ms control release, motor_ctrl has no CPU to run on. There is no unobserved time in this trace.",
+  "cause": {
+   "category": "preemption",
+   "threads": [
+    "4106:1",
+    "4106:2"
+   ],
+   "statement": "camera_pipeline's two threads (4106:1 and 4106:2) run at priority 55, above motor_ctrl's 50. Every 15 ms they burst at the same time on both CPUs. When the bursts are still running at a 1 ms control release, they hold both CPUs, so motor_ctrl waits up to 228 µs to start. The worst case was 323000001–323228001 ns, with 4106:2 on CPU 0 and 4106:1 on CPU 1."
+  },
+  "claims": [
+   {
+    "statement": "No control_cycle instance exceeded its 400 µs budget.",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "violations",
+     "value": 0
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 0
+    }
+   },
+   {
+    "statement": "There are 399 control_cycle instances.",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "count",
+     "value": 399
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 399
+    }
+   },
+   {
+    "statement": "The longest control_cycle took 348998 ns and started at 180003003.",
+    "assertion": {
+     "type": "span_duration",
+     "span": "control_cycle",
+     "start": 180003003,
+     "ns": 348998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 348998
+    }
+   },
+   {
+    "statement": "motor_ctrl's longest wait for a CPU went from 3001 ns (baseline) to 228000 ns.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "motor_ctrl #1",
+     "metric": "ready latency max",
+     "baseline": 3001,
+     "candidate": 228000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "3001 -> 228000"
+    }
+   },
+   {
+    "statement": "motor_ctrl's p99 wait for a CPU went from 3001 ns to 63000 ns.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "motor_ctrl #1",
+     "metric": "ready latency p99",
+     "baseline": 3001,
+     "candidate": 63000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "3001 -> 63000"
+    }
+   },
+   {
+    "statement": "motor_ctrl's longest wait for a CPU in this trace is 228000 ns.",
+    "assertion": {
+     "type": "ready_latency",
+     "thread": "4101:1",
+     "percentile": "max",
+     "ns": 228000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 228000
+    }
+   },
+   {
+    "statement": "motor_ctrl was READY (runnable but not running) for 228000 ns, from 323000001 to 323228001.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "4101:1",
+     "state": "READY",
+     "from": 323000001,
+     "to": 323228001,
+     "ns": 228000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 228000
+    }
+   },
+   {
+    "statement": "In that window, camera_pipeline 4106:2 ran on CPU 0 for 227001 ns.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "4106:2",
+     "cpu": 0,
+     "from": 323000001,
+     "to": 323228002,
+     "ns": 227001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 227001
+    }
+   },
+   {
+    "statement": "In that window, camera_pipeline 4106:1 ran on CPU 1 for 228001 ns.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "4106:1",
+     "cpu": 1,
+     "from": 323000001,
+     "to": 323228002,
+     "ns": 228001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 228001
+    }
+   },
+   {
+    "statement": "camera_pipeline 4106:1 kept motor_ctrl off a CPU during that window.",
+    "assertion": {
+     "type": "preempted_by",
+     "victim": "4101:1",
+     "culprit": "4106:1",
+     "from": 323000001,
+     "to": 323228001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 228000,
+     "note": "observed ns the culprit ran, at equal or higher priority, while the victim was READY"
+    }
+   },
+   {
+    "statement": "camera_pipeline 4106:2 kept motor_ctrl off a CPU during that window.",
+    "assertion": {
+     "type": "preempted_by",
+     "victim": "4101:1",
+     "culprit": "4106:2",
+     "from": 323000001,
+     "to": 323228001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 227001,
+     "note": "observed ns the culprit ran, at equal or higher priority, while the victim was READY"
+    }
+   },
+   {
+    "statement": "The trace has no unobserved time.",
+    "assertion": {
+     "type": "unobserved",
+     "from": 0,
+     "to": 399997002,
+     "ns": 0
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 0
+    }
+   },
+   {
+    "statement": "telemetry's longest wait for a CPU went from 3001 ns to 517000 ns.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "telemetry #1",
+     "metric": "ready latency max",
+     "baseline": 3001,
+     "candidate": 517000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "3001 -> 517000"
+    }
+   }
+  ],
+  "interpretation": [
+   "The trace is synthetic (simulated), not captured on QNX.",
+   "The control loop's cycles still fit inside the budget. What got worse is when each cycle starts (release jitter up to 227 µs, from F004). For the 323 ms cycle, the thread states show it finished running at 323495003, about 495 µs after its 323000001 wake-up. So if the real deadline is measured from wake-up rather than from the span's start marker, that cycle effectively missed 400 µs. The span measurement does not show this because it starts at the begin marker.",
+   "The camera threads release at x.303 ms every 15 ms. Whether they are still running at the next 1 ms control release depends on how long both bursts last. From the thread states, I estimate delays of roughly 7 µs at 23 ms, 120 µs at 53 ms, 62 µs at 98 ms, 105–112 µs at 248, 293 and 308 ms, 163 µs at 383 ms and 227 µs at 323 ms. Longer camera bursts would push motor_ctrl further.",
+   "The longer waits for logger, hmi and telemetry (all lower priority) are probably the same extra higher-priority camera load on both CPUs, plus logger's heavy CPU use (about 236 ms of run time). For the control loop the cause is camera_pipeline."
+  ],
+  "next_steps": [
+   "Decide whether camera_pipeline really needs priority 55, above the control loop. Lowering it below 50 would remove the delay.",
+   "Or confine camera_pipeline to one CPU so one CPU is always free for motor_ctrl, or limit its CPU use (for example with adaptive partitioning).",
+   "Measure the control deadline from wake-up (timer expiry), not from the span's start marker, so that start delays count against the 400 µs budget.",
+   "Check whether camera_pipeline existed in baseline-s11 at all or only got longer bursts, to confirm it is the change between the two runs."
+  ],
+  "correctionRounds": 0
+ },
+ "stopReason": "report_accepted",
+ "usage": {
+  "inputTokens": 22,
+  "outputTokens": 6121,
+  "cacheReadTokens": 76329,
+  "cacheWriteTokens": 19637,
+  "costUsd": 0.236
+ }
+}

@@ -43,6 +43,8 @@ export interface ScenarioSpec {
   seed: number;
   /** variant switches */
   regression: boolean;
+  /** Individual injected faults; `regression: true` switches all three on. */
+  faults?: { hog?: boolean; slowServer?: boolean; irqStorm?: boolean };
 }
 
 function mulberry32(seed: number) {
@@ -84,7 +86,11 @@ export function simulate(spec: ScenarioSpec): string {
     return th;
   };
 
-  const R = spec.regression;
+  const F = {
+    hog: spec.regression || !!spec.faults?.hog,
+    slowServer: spec.regression || !!spec.faults?.slowServer,
+    irqStorm: spec.regression || !!spec.faults?.irqStorm,
+  };
   // ---- workload
   mk('ctrl', 4101, 1, '/usr/bin/motor_ctrl', 'control', 50, function* () {
     yield { k: 'mark', s: 'INST|BUDGET|control_cycle|400' };
@@ -102,7 +108,7 @@ export function simulate(spec: ScenarioSpec): string {
   mk('sensor', 4102, 1, '/usr/sbin/sensor_srv', 'rx', 49, function* () {
     for (;;) {
       yield { k: 'receive' };
-      yield { k: 'compute', us: R ? 85 + Math.floor(rnd() * 25) : 35 + Math.floor(rnd() * 10) };
+      yield { k: 'compute', us: F.slowServer ? 85 + Math.floor(rnd() * 25) : 35 + Math.floor(rnd() * 10) };
       yield { k: 'reply' };
     }
   });
@@ -126,7 +132,7 @@ export function simulate(spec: ScenarioSpec): string {
       yield { k: 'sleepUntil', t: now + 250 };
     }
   });
-  if (R) {
+  if (F.hog) {
     // Misconfiguration under test: a camera pipeline accidentally launched at prio 55
     // with two workers released in phase — together they occupy both CPUs.
     for (const w of [1, 2]) {
@@ -151,7 +157,7 @@ export function simulate(spec: ScenarioSpec): string {
   interface Irq { vector: string; cpu: number; next: number; period: () => number; dur: () => number }
   const irqs: Irq[] = [
     { vector: '0x1b', cpu: 0, next: 1000, period: () => 1000, dur: () => 2 + Math.floor(rnd() * 3) },
-    { vector: '0x60', cpu: 1, next: 2500, period: () => 3000 + Math.floor(rnd() * 4000), dur: () => (R && rnd() < 0.08 ? 90 + Math.floor(rnd() * 60) : 4 + Math.floor(rnd() * 4)) },
+    { vector: '0x60', cpu: 1, next: 2500, period: () => 3000 + Math.floor(rnd() * 4000), dur: () => (F.irqStorm && rnd() < 0.08 ? 90 + Math.floor(rnd() * 60) : 4 + Math.floor(rnd() * 4)) },
   ];
   const isrUntil = new Array(spec.cpus).fill(0);
   const running: (SimThread | null)[] = new Array(spec.cpus).fill(null);

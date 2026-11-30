@@ -9,6 +9,7 @@ import { Threads } from './views/Threads.tsx';
 import { Compare } from './views/Compare.tsx';
 import { Library } from './views/Library.tsx';
 import { Capture } from './views/Capture.tsx';
+import { Investigate } from './views/Investigate.tsx';
 
 export function App() {
   const route = useRoute();
@@ -25,7 +26,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey || e.altKey) return;
       if (!traceId) return;
-      const map: Record<string, string> = { o: 'overview', t: 'timeline', h: 'threads' };
+      const map: Record<string, string> = { o: 'overview', t: 'timeline', h: 'threads', i: 'investigate' };
       if (map[e.key]) go(`/t/${encodeURIComponent(traceId)}/${map[e.key]}`);
       if (e.key === 'c') go('/compare');
     };
@@ -61,6 +62,7 @@ export function App() {
           {traceId && link(`t/${tid}/overview`, 'Diagnostics', view === 'overview', 'O')}
           {traceId && link(`t/${tid}/timeline`, 'Timeline', view === 'timeline', 'T')}
           {traceId && link(`t/${tid}/threads`, 'Threads', view === 'threads', 'H')}
+          {traceId && link(`t/${tid}/investigate`, 'Investigate', view === 'investigate', 'I')}
           <div className="nav-label">Workflow</div>
           {link('compare', 'Regression gate', view === 'compare', 'C')}
           {link('traces', 'Trace library', view === 'traces')}
@@ -80,7 +82,7 @@ export function App() {
               id="trace-pick"
               className="select"
               value={traceId ?? ''}
-              onChange={(e) => go(`/t/${encodeURIComponent(e.target.value)}/${['overview', 'timeline', 'threads'].includes(view) ? view : 'overview'}`)}
+              onChange={(e) => go(`/t/${encodeURIComponent(e.target.value)}/${['overview', 'timeline', 'threads', 'investigate'].includes(view) ? view : 'overview'}`)}
               style={{ maxWidth: 320 }}
             >
               {list.map((t) => (
@@ -117,6 +119,7 @@ export function App() {
         {view === 'overview' && traceId && <Overview id={traceId} />}
         {view === 'timeline' && traceId && <Timeline id={traceId} q={route.q} />}
         {view === 'threads' && traceId && <Threads id={traceId} />}
+        {view === 'investigate' && traceId && <Investigate id={traceId} q={route.q} readOnly={readOnly} />}
         {view === 'compare' && <Compare traces={list} q={route.q} />}
         {view === 'traces' && <Library traces={traces} reload={reload} readOnly={readOnly} />}
         {view === 'capture' && <Capture />}

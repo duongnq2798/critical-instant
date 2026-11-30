@@ -1,0 +1,269 @@
+{
+ "version": 1,
+ "id": "5f19d9f9-7493-42b1-8df8-283540417e61",
+ "trace": {
+  "name": "hog-s7",
+  "provenance": "synthetic"
+ },
+ "baseline": {
+  "name": "baseline-s7"
+ },
+ "model": "claude-opus-5-5",
+ "startedAt": "2026-11-30T16:42:39.627Z",
+ "finishedAt": "2026-11-30T16:43:08.035Z",
+ "recorded": true,
+ "steps": [
+  {
+   "i": 1,
+   "tool": "overview",
+   "input": {},
+   "ok": true
+  },
+  {
+   "i": 2,
+   "tool": "span_instances",
+   "input": {
+    "name": "control_cycle",
+    "order": "worst",
+    "limit": 3
+   },
+   "ok": true
+  },
+  {
+   "i": 3,
+   "tool": "finding",
+   "input": {
+    "id": "F001"
+   },
+   "ok": true
+  },
+  {
+   "i": 4,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 37002003,
+    "to_ns": 38017001
+   },
+   "ok": true,
+   "window": [
+    37002003,
+    38017001
+   ]
+  },
+  {
+   "i": 5,
+   "tool": "thread_states",
+   "input": {
+    "thread": "4101:1",
+    "from_ns": 37002003,
+    "to_ns": 38017001
+   },
+   "ok": true,
+   "window": [
+    37002003,
+    38017001
+   ]
+  },
+  {
+   "i": 6,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 37307001,
+    "to_ns": 38012001
+   },
+   "ok": true,
+   "window": [
+    37307001,
+    38012001
+   ]
+  },
+  {
+   "i": 7,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "4101:1"
+   },
+   "ok": true
+  },
+  {
+   "i": 8,
+   "tool": "submit_report",
+   "input": {
+    "claims": 10
+   },
+   "ok": true
+  }
+ ],
+ "report": {
+  "summary": "The control loop got worse in one place: its worst-case cycle time. The longest control_cycle (motor_ctrl 4101:1) went from 332,998 ns in the baseline to 1,014,998 ns in hog-s7. That is 2.54× the 400 µs budget and the only miss out of 399 cycles. p99 stayed at about 310 µs, so typical cycles are unaffected and the change shows up only in the worst case. In the worst cycle, motor_ctrl (priority 50) was runnable but waiting for a CPU for 705,000 ns straight. During that time both CPUs were fully taken by the two camera_pipeline threads (4106:1 on CPU 0, 4106:2 on CPU 1), which run at priority 55, above the control loop. No time in the trace is unobserved.",
+  "cause": {
+   "category": "preemption",
+   "threads": [
+    "4106:1",
+    "4106:2"
+   ],
+   "statement": "Both camera_pipeline threads (priority 55, higher than motor_ctrl's 50) used both CPUs from 37,307,001 to 38,012,001 ns. That left motor_ctrl waiting for a CPU for 705 µs in the middle of a cycle and pushed the cycle to 1.015 ms, against a 400 µs budget."
+  },
+  "claims": [
+   {
+    "statement": "Worst control_cycle instance, starting at 37002003 ns, took 1014998 ns.",
+    "assertion": {
+     "type": "span_duration",
+     "span": "control_cycle",
+     "start": 37002003,
+     "ns": 1014998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 1014998
+    }
+   },
+   {
+    "statement": "Exactly one control_cycle instance exceeded the 400 µs budget.",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "violations",
+     "value": 1
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 1
+    }
+   },
+   {
+    "statement": "control_cycle max grew from 332998 ns (baseline) to 1014998 ns.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "span control_cycle",
+     "metric": "max",
+     "baseline": 332998,
+     "candidate": 1014998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "332998 -> 1014998"
+    }
+   },
+   {
+    "statement": "motor_ctrl's worst wait for a CPU grew from 3001 ns to 705000 ns.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "motor_ctrl #1",
+     "metric": "ready latency max",
+     "baseline": 3001,
+     "candidate": 705000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "3001 -> 705000"
+    }
+   },
+   {
+    "statement": "motor_ctrl was READY for 705000 ns between 37307001 and 38012001.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "4101:1",
+     "state": "READY",
+     "from": 37307001,
+     "to": 38012001,
+     "ns": 705000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 705000
+    }
+   },
+   {
+    "statement": "camera_pipeline 4106:1 ran 704001 ns on CPU 0 in that window.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "4106:1",
+     "cpu": 0,
+     "from": 37307001,
+     "to": 38012001,
+     "ns": 704001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 704001
+    }
+   },
+   {
+    "statement": "camera_pipeline 4106:2 ran 704999 ns on CPU 1 in that window.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "4106:2",
+     "cpu": 1,
+     "from": 37307001,
+     "to": 38012001,
+     "ns": 704999
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 704999
+    }
+   },
+   {
+    "statement": "motor_ctrl was preempted by camera_pipeline 4106:2 during the stall.",
+    "assertion": {
+     "type": "preempted_by",
+     "victim": "4101:1",
+     "culprit": "4106:2",
+     "from": 37307001,
+     "to": 38012001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 704999,
+     "note": "observed ns the culprit ran, at equal or higher priority, while the victim was READY"
+    }
+   },
+   {
+    "statement": "motor_ctrl's p99 wait for a CPU is still 3001 ns.",
+    "assertion": {
+     "type": "ready_latency",
+     "thread": "4101:1",
+     "percentile": "p99",
+     "ns": 3001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 3001
+    }
+   },
+   {
+    "statement": "No time is unobserved in the worst cycle.",
+    "assertion": {
+     "type": "unobserved",
+     "from": 37002003,
+     "to": 38017001,
+     "ns": 0
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 0
+    }
+   }
+  ],
+  "interpretation": [
+   "The miss comes from CPU contention, not slower control code. Outside the 705 µs wait, motor_ctrl's running and reply time in the worst cycle (about 271 µs running plus 38 µs in reply) is close to a normal cycle.",
+   "camera_pipeline runs at priority 55, above motor_ctrl, and was busy on both CPUs at once. On a 2-CPU system that leaves no CPU for the control loop. The longer waits for a CPU seen by hmi, logger and telemetry come from the same burst.",
+   "This is a single event (1 of 399 cycles) in a synthetic trace. It shows a priority/affinity design problem rather than a frequent failure."
+  ],
+  "next_steps": [
+   "Lower camera_pipeline below motor_ctrl's priority 50, or raise motor_ctrl above 55.",
+   "Alternatively, restrict camera_pipeline to one CPU (runmask) so one CPU always stays available to the control loop.",
+   "Re-capture and compare against baseline-s7 to confirm control_cycle max returns to about 333 µs."
+  ],
+  "correctionRounds": 0
+ },
+ "stopReason": "report_accepted",
+ "usage": {
+  "inputTokens": 14,
+  "outputTokens": 3073,
+  "cacheReadTokens": 25080,
+  "cacheWriteTokens": 8940,
+  "costUsd": 0.1112
+ }
+}

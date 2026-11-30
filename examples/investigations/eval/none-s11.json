@@ -1,0 +1,141 @@
+{
+ "version": 1,
+ "id": "ff063442-9e72-45ed-9edc-fbbbeb908927",
+ "trace": {
+  "name": "none-s11",
+  "provenance": "synthetic"
+ },
+ "baseline": {
+  "name": "baseline-s11"
+ },
+ "model": "claude-opus-5-5",
+ "startedAt": "2026-11-30T16:44:07.627Z",
+ "finishedAt": "2026-11-30T16:44:22.951Z",
+ "recorded": true,
+ "steps": [
+  {
+   "i": 1,
+   "tool": "overview",
+   "input": {},
+   "ok": true
+  },
+  {
+   "i": 2,
+   "tool": "span_instances",
+   "input": {
+    "name": "control_cycle",
+    "order": "worst",
+    "limit": 3
+   },
+   "ok": true
+  },
+  {
+   "i": 3,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "4101:1"
+   },
+   "ok": true
+  },
+  {
+   "i": 4,
+   "tool": "submit_report",
+   "input": {
+    "claims": 5
+   },
+   "ok": true
+  }
+ ],
+ "report": {
+  "summary": "Nothing meaningful got worse. In none-s11, all 399 control_cycle spans of motor_ctrl [4101:1] stayed within the 400 µs budget. The worst took 342998 ns. The baseline comparison against baseline-s11 passes with no regressions. The control thread waits at most about 3 µs for a CPU.",
+  "cause": {
+   "category": "none",
+   "threads": [],
+   "statement": "The control loop did not get worse: it has zero budget misses, the baseline comparison reports no regressions, and the control thread waits only microseconds for a CPU. The only findings are info-level CPU waits for lower-priority threads (logger 4104:1 and hmi 4105:1), and they do not affect control_cycle."
+  },
+  "claims": [
+   {
+    "statement": "There are 399 control_cycle spans.",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "count",
+     "value": 399
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 399
+    }
+   },
+   {
+    "statement": "No control_cycle span went over the 400 µs budget.",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "violations",
+     "value": 0
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 0
+    }
+   },
+   {
+    "statement": "The worst control_cycle span started at 284001003 ns and took 342998 ns, which is under budget.",
+    "assertion": {
+     "type": "span_duration",
+     "span": "control_cycle",
+     "start": 284001003,
+     "ns": 342998
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 342998
+    }
+   },
+   {
+    "statement": "The longest time motor_ctrl [4101:1] waited for a CPU was 3001 ns.",
+    "assertion": {
+     "type": "ready_latency",
+     "thread": "4101:1",
+     "percentile": "max",
+     "ns": 3001
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 3001
+    }
+   },
+   {
+    "statement": "The median time motor_ctrl [4101:1] waited for a CPU was 2000 ns.",
+    "assertion": {
+     "type": "ready_latency",
+     "thread": "4101:1",
+     "percentile": "p50",
+     "ns": 2000
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 2000
+    }
+   }
+  ],
+  "interpretation": [
+   "This is a synthetic trace with no unobserved time. Its control-loop timing is consistent with the baseline: the worst cycle uses about 86% of the budget, and the comparison flags nothing as a regression.",
+   "The logger waits up to 2.8 ms for a CPU and the hmi up to 268 µs. This is expected when lower-priority work shares the CPUs with a higher-priority control thread, and it does not delay the control loop."
+  ],
+  "next_steps": [
+   "No action is needed on control-loop timing. If logger delay matters to the application, check the logger's priority and which CPUs it is allowed to run on.",
+   "If you want more confidence about rare worst cases, capture a longer trace. The worst cycle (343 µs) leaves about 57 µs of headroom."
+  ],
+  "correctionRounds": 0
+ },
+ "stopReason": "report_accepted",
+ "usage": {
+  "inputTokens": 10,
+  "outputTokens": 1631,
+  "cacheReadTokens": 10356,
+  "cacheWriteTokens": 4993,
+  "costUsd": 0.0597
+ }
+}
