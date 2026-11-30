@@ -13,6 +13,7 @@ import {
   simulate,
   SCENARIOS,
 } from '../../trace-engine/src/index.ts';
+import { parseLiveBudgets, LiveParseError } from '../../trace-engine/src/index.ts';
 import type { Analysis, Finding } from '../../trace-engine/src/index.ts';
 
 const VERSION = '0.1.0';
@@ -36,6 +37,9 @@ ${bold('COMMANDS')}
   investigate <trace> [--baseline <trace>] [-o run.json] [--max-tool-calls N]
                                    Claude investigates the trace; every claim is recomputed
                                    from the trace (needs ANTHROPIC_API_KEY; about $0.05-0.25 a run on the bundled traces)
+  live    <file | -> [--fail-on-miss]
+                                   Live budgets from the instant-rm resource manager on the target,
+                                   e.g. ssh target cat /dev/instant | instant live -
   sample  [--out dir]              Write the synthetic demo traces (clearly labelled)
   doctor                           Check the host / QNX toolchain environment
   serve   [--port 8787]            Start the Critical Instant API server for the web workspace
@@ -116,6 +120,7 @@ async function main() {
       port: { type: 'string' },
       baseline: { type: 'string' },
       'max-tool-calls': { type: 'string' },
+      'fail-on-miss': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -194,6 +199,30 @@ async function main() {
       if (values.json) console.log(JSON.stringify(run, null, 2));
       else console.log(renderRunText(run));
       process.exitCode = run.report ? 0 : 1;
+      return;
+    }
+    case 'live': {
+      if (!rest[0]) fail('usage: instant live <file | -> [--fail-on-miss]   (the text of cat /dev/instant on the target)');
+      if (rest[0] !== '-' && !existsSync(resolve(rest[0]))) fail(`file not found: ${rest[0]}`);
+      let live;
+      try {
+        live = parseLiveBudgets(readFileSync(rest[0] === '-' ? 0 : resolve(rest[0]), 'utf8'));
+      } catch (e) {
+        if (e instanceof LiveParseError) fail(e.message);
+        throw e;
+      }
+      const missed = live.spans.filter((s) => s.misses > 0);
+      if (values.json) console.log(JSON.stringify(live, null, 2));
+      else {
+        console.log(`${bold('Critical Instant live')} ${dim('·')} ${live.path} on the target ${dim(`(instant-rm pid ${live.serverPid}, up ${live.uptimeS} s)`)}`);
+        if (!live.spans.length) console.log(dim('  no spans reported yet'));
+        for (const s of live.spans) {
+          const mark = s.misses ? c('31', '■') : c('32', '✓');
+          console.log(`${mark} ${bold(s.span)}  ${s.misses} of ${s.count} over ${s.budgetUs} µs (${s.missPct.toFixed(2)} %)  last ${s.lastUs} µs · p99 ${s.p99Us} µs (last ${live.window}) · max ${s.maxUs} µs  ${dim(`pid ${s.pid}`)}`);
+        }
+        if (live.rejectedLines) console.log(dim(`  ${live.rejectedLines} rejected line${live.rejectedLines === 1 ? '' : 's'} (malformed writes to ${live.path})`));
+      }
+      process.exitCode = values['fail-on-miss'] && missed.length ? 1 : 0;
       return;
     }
     case 'sample': {

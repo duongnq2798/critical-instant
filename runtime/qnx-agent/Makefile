@@ -9,10 +9,13 @@ CC   := qcc -Vgcc_nto$(ARCH)
 CFLAGS ?= -O2 -Wall -Wextra -std=gnu11 -Iinclude
 OUT  := build/$(ARCH)
 
-all: $(OUT)/instant-demo
+all: $(OUT)/instant-demo $(OUT)/instant-rm
 
-$(OUT)/instant-demo: src/instant_demo.c include/instant_probe.h | $(OUT)
+$(OUT)/instant-demo: src/instant_demo.c include/instant_probe.h include/instant_live.h | $(OUT)
 	$(CC) $(CFLAGS) -o $@ src/instant_demo.c
+
+$(OUT)/instant-rm: src/instant_rm.c | $(OUT)
+	$(CC) $(CFLAGS) -o $@ src/instant_rm.c
 
 $(OUT):
 	mkdir -p $@

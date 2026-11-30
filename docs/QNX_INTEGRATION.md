@@ -16,6 +16,13 @@ procnto (instrumented) ─kernel events──────┤
                                             │ copy
                                             ▼
                           instant analyze / compare / serve / MCP
+
+Live path (no trace session):
+
+app ──write("S span budget ns")──► instant-rm (resource manager, /dev/instant)
+                                            │ cat /dev/instant
+                                            ▼
+                          ssh target cat /dev/instant | instant live -
 ```
 
 ## APIs and tools used
@@ -27,6 +34,7 @@ procnto (instrumented) ─kernel events──────┤
 | `traceprinter` | Conversion: default `-p "t:0x%08c CPU:%02C %-16Z:%-18z"`; runs on QNX, Linux and Windows. | [traceprinter.html](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/t/traceprinter.html) |
 | `libtraceparser` | Not used yet. Documented call order `traceparser_init → traceparser_cs → traceparser → traceparser_destroy`; candidate for an on-target summariser. | [traceparser.html](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/t/traceparser.html) |
 | `ChannelCreate`, `ConnectAttach`, `MsgSend`, `MsgReceive`, `MsgReply` | `instant-demo`'s control loop ↔ sensor server; produces SEND/REPLY/RECEIVE-blocked states in the trace. | QNX Neutrino library reference |
+| Resource manager framework: `dispatch_create`, `resmgr_attach`, `iofunc_func_init`, `iofunc_attr_init`, `iofunc_read_verify`, `iofunc_write_verify`, `resmgr_msgread`, `dispatch_block`, `dispatch_handler` | `instant-rm` registers `/dev/instant`; `io_write` takes span samples, `io_read` serves the live budget table. `<sys/iofunc.h>` must come before `<sys/dispatch.h>` so `RESMGR_OCB_T` is `iofunc_ocb_t`. Attaching a path needs root or `PROCMGR_AID_PATHSPACE`. Measured on the target: [QNX_DEV_INSTANT.md](evidence/QNX_DEV_INSTANT.md). | QNX Neutrino resource manager guide and library reference |
 | `clock_nanosleep(TIMER_ABSTIME)`, `pthread_attr_setschedparam` (SCHED_FIFO) | Periodic release and explicit priorities for the demo. | POSIX / QNX library reference |
 
 ## Trace format handled by the parser

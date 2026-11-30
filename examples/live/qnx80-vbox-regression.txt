@@ -1,0 +1,4 @@
+# Critical Instant live budgets: /dev/instant (instant-rm pid 1785881, up 3.0 s, p99 over the last 1024 samples)
+# span                   budget_us     count   misses   miss%    last_us     p99_us     max_us      pid
+  control_cycle                400      3001      291    9.70      374.1      904.1     3584.2  1916956
+# rejected_lines 1

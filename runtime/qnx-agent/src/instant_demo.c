@@ -10,7 +10,9 @@
  *
  * Usage:
  *   instant-demo [-p period_us] [-d seconds] [-w sensor_work_us]
- *                 [-L load_prio] [-n load_threads] [-b load_burst_us] [-i load_interval_us]
+ *                 [-L load_prio] [-n load_threads] [-b load_burst_us] [-i load_interval_us] [-r]
+ *
+ *   -r  also report every control_cycle to the instant-rm resource manager (/dev/instant)
  *
  *   Baseline:    instant-demo -d 5
  *   Regression:  instant-demo -d 5 -L 55 -n 2 -b 700 -i 15000 -w 90
@@ -31,6 +33,7 @@
 #include <unistd.h>
 #include <sys/neutrino.h>
 
+#include "instant_live.h"
 #include "instant_probe.h"
 
 typedef struct {
@@ -50,6 +53,7 @@ static unsigned g_duration_s = 5;
 static unsigned g_load_burst_us = 700;
 static unsigned g_load_interval_us = 15000;
 static atomic_int g_stop;
+static int g_live;
 
 static uint64_t now_ns(void) {
     struct timespec ts;
@@ -101,6 +105,8 @@ static void *control_loop(void *arg) {
         return NULL;
     }
     INSTANT_BUDGET("control_cycle", 400);
+    int live = g_live ? instant_live_open() : -1;
+    if (g_live && live == -1) perror("open " INSTANT_LIVE_PATH " (is instant-rm running?)");
     struct timespec next;
     clock_gettime(CLOCK_MONOTONIC, &next);
     uint64_t cycles = 0, overruns = 0, worst_ns = 0;
@@ -118,12 +124,14 @@ static void *control_loop(void *arg) {
         spin_us(80);
         INSTANT_END("control_cycle");
         uint64_t d = now_ns() - t0;
+        instant_live_sample(live, "control_cycle", 400, d);
         if (d > worst_ns) worst_ns = d;
         if (d > budget_ns) overruns++;
         cycles++;
     }
     printf("control: cycles=%llu overruns(>400us)=%llu worst=%llu us\n", (unsigned long long)cycles, (unsigned long long)overruns, (unsigned long long)(worst_ns / 1000));
     ConnectDetach(coid);
+    if (live != -1) close(live);
     return NULL;
 }
 
@@ -163,7 +171,7 @@ static int spawn(pthread_t *t, int prio, void *(*fn)(void *), void *arg, const c
 
 int main(int argc, char **argv) {
     int load_prio = 0, load_threads = 0, c;
-    while ((c = getopt(argc, argv, "p:d:w:L:n:b:i:h")) != -1) {
+    while ((c = getopt(argc, argv, "p:d:w:L:n:b:i:rh")) != -1) {
         switch (c) {
         case 'p': g_period_us = (unsigned)strtoul(optarg, NULL, 10); break;
         case 'd': g_duration_s = (unsigned)strtoul(optarg, NULL, 10); break;
@@ -172,8 +180,9 @@ int main(int argc, char **argv) {
         case 'n': load_threads = atoi(optarg); break;
         case 'b': g_load_burst_us = (unsigned)strtoul(optarg, NULL, 10); break;
         case 'i': g_load_interval_us = (unsigned)strtoul(optarg, NULL, 10); break;
+        case 'r': g_live = 1; break;
         default:
-            fprintf(stderr, "usage: %s [-p period_us] [-d s] [-w sensor_us] [-L load_prio -n threads -b burst_us -i interval_us]\n", argv[0]);
+            fprintf(stderr, "usage: %s [-p period_us] [-d s] [-w sensor_us] [-L load_prio -n threads -b burst_us -i interval_us] [-r]\n", argv[0]);
             return c == 'h' ? 0 : 1;
         }
     }
