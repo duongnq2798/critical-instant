@@ -52,6 +52,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@critical-instant/investigate':
+        specifier: workspace:*
+        version: link:../investigate
       '@critical-instant/trace-engine':
         specifier: workspace:*
         version: link:../trace-engine

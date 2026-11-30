@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import {
   analyzeTrace,
   compareAnalyses,
@@ -32,6 +33,9 @@ ${bold('COMMANDS')}
   analyze <trace.txt>              Analyze traceprinter output and print findings
   report  <trace.txt> [-o file]    Write a Markdown evidence report
   compare <baseline> <candidate>   Regression check; exit code 1 on regression (CI gate)
+  investigate <trace> [--baseline <trace>] [-o run.json] [--max-tool-calls N]
+                                   Claude investigates the trace; every claim is recomputed
+                                   from the trace (needs ANTHROPIC_API_KEY; about $0.50-1 a run)
   sample  [--out dir]              Write the synthetic demo traces (clearly labelled)
   doctor                           Check the host / QNX toolchain environment
   serve   [--port 8787]            Start the Critical Instant API server for the web workspace
@@ -59,7 +63,9 @@ function loadTrace(path: string, opts: { cyclesPerSec?: number }) {
   const st = statSync(p);
   if (!st.isFile()) fail(`not a file: ${path}`);
   if (st.size > MAX_BYTES) fail(`trace is ${(st.size / 1e6).toFixed(0)} MB; limit is ${MAX_BYTES / 1e6} MB`);
-  const buf = readFileSync(p);
+  const raw = readFileSync(p);
+  // gzip magic: 1f 8b. The committed QNX captures are stored gzipped.
+  const buf = raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw;
   if (buf.subarray(0, 4096).includes(0)) fail(`${path} looks binary. Convert .kev files on the target first: traceprinter -f ${path} -o trace.txt`);
   const parsed = parseTraceText(buf.toString('utf8'), { cyclesPerSec: opts.cyclesPerSec });
   if (parsed.events.length === 0) fail(`no trace events found in ${path}. Expected traceprinter text output.`);
@@ -108,6 +114,8 @@ async function main() {
       'latency-us': { type: 'string' },
       tolerance: { type: 'string' },
       port: { type: 'string' },
+      baseline: { type: 'string' },
+      'max-tool-calls': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -157,6 +165,34 @@ async function main() {
         for (const f of cmp.newFindings) console.log(`  ${c('33', '+')} new: ${f}`);
       }
       process.exitCode = cmp.verdict === 'pass' ? 0 : 1;
+      return;
+    }
+    case 'investigate': {
+      if (!rest[0]) fail('usage: instant investigate <trace.txt> [--baseline <trace.txt>] [-o run.json]');
+      const max = values['max-tool-calls'] ? Number(values['max-tool-calls']) : 20;
+      if (!(max >= 1 && max <= 50)) fail('--max-tool-calls must be between 1 and 50');
+      const cand = analyzeTrace(loadTrace(rest[0], { cyclesPerSec: cps }), aopts);
+      const base = values.baseline ? analyzeTrace(loadTrace(values.baseline, { cyclesPerSec: cps }), aopts) : undefined;
+      const { investigate, isCredentialError, renderRunText } = await import('../../investigate/src/index.ts');
+      let run;
+      try {
+        run = await investigate({
+          ctx: { name: basename(rest[0]), ...cand, baseline: base && values.baseline ? { name: basename(values.baseline), ...base } : undefined },
+          maxToolCalls: max,
+          onStep: (s) => process.stderr.write(dim(`  ${s.i}. ${s.tool}${s.ok ? '' : ' (error)'}
+`)),
+        });
+      } catch (e) {
+        if (isCredentialError(e)) fail('No valid Anthropic credentials. Set ANTHROPIC_API_KEY in your shell, then retry.');
+        throw e;
+      }
+      if (values.json) console.log(JSON.stringify(run, null, 2));
+      else console.log(renderRunText(run));
+      if (values.out) {
+        writeFileSync(values.out, JSON.stringify(run, null, 1));
+        console.error(`wrote ${values.out}`);
+      }
+      process.exitCode = run.report ? 0 : 1;
       return;
     }
     case 'sample': {

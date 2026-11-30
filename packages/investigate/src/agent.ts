@@ -95,3 +95,8 @@ export function buildRun(p: { ctx: QueryContext; gate: SubmitGate; steps: Step[]
     usage: { ...usage, costUsd: costUsd(usage) },
   };
 }
+
+/** True for a missing or rejected API key: the SDK throws AuthenticationError (401) or, with no key at all, a plain Error. */
+export function isCredentialError(e: unknown): boolean {
+  return e instanceof Anthropic.AuthenticationError || (e instanceof Error && /Could not resolve authentication method/.test(e.message));
+}
