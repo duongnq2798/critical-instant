@@ -79,4 +79,34 @@ export const api = {
   compare: (base: string, candidate: string) => req<{ base: TraceSummary; candidate: TraceSummary; comparison: Comparison }>(`/api/compare?base=${encodeURIComponent(base)}&candidate=${encodeURIComponent(candidate)}`),
   upload: (name: string, body: Blob | string) => req<TraceSummary>(`/api/traces?name=${encodeURIComponent(name)}`, { method: 'POST', body }),
   remove: (id: string) => req<{ deleted: string }>(`/api/traces/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  window: (id: string, from: number, to: number) => req<WindowStats>(`/api/traces/${encodeURIComponent(id)}/window?from=${Math.round(from)}&to=${Math.round(to)}`),
+  investigations: () => req<{ items: RunSummary[] }>('/api/investigations').then((r) => r.items),
+  investigation: (id: string) => req<InvestigationRun>(`/api/investigations/${encodeURIComponent(id)}`),
+  investigate: (id: string, baseline?: string) =>
+    req<InvestigationRun>(`/api/traces/${encodeURIComponent(id)}/investigate${baseline ? `?baseline=${encodeURIComponent(baseline)}` : ''}`, { method: 'POST' }),
 };
+
+/** Per-thread state time, CPU occupancy and unobserved time in [from, to]; computed by the engine (query.ts). */
+export interface WindowStats {
+  from: number; to: number; durationNs: number; unobservedNs: number;
+  threads: { key: string; label: string; prio: number | null; runNs: number; readyNs: number; ipcNs: number; otherNs: number }[];
+  cpus: { cpu: number; busyNs: number; top: { key: string; label: string; ns: number }[] }[];
+}
+export interface Verdict { status: 'verified' | 'contradicted' | 'unverifiable'; actual?: number | string; note?: string }
+export interface RunClaim {
+  statement: string;
+  assertion: { type: string; from?: number; to?: number; start?: number; ns?: number; [k: string]: unknown };
+  verdict: Verdict;
+}
+export interface InvestigationRun {
+  version: 1; id: string; trace: { name: string; provenance: Provenance }; baseline: { name: string } | null;
+  model: string; startedAt: string; finishedAt: string; recorded: boolean;
+  steps: { i: number; tool: string; input: unknown; ok: boolean; window?: [number, number] }[];
+  report: null | {
+    summary: string; cause: { category: string; threads: string[]; statement: string };
+    claims: RunClaim[]; interpretation: string[]; next_steps: string[]; correctionRounds: number;
+  };
+  stopReason: string;
+  usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens?: number; costUsd: number };
+}
+export type RunSummary = Omit<InvestigationRun, 'steps'>;

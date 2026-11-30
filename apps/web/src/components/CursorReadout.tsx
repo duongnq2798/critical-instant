@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import type { TimelineData } from '../api.ts';
+import { useEffect, useState } from 'react';
+import { api } from '../api.ts';
 import { TraceText, fmtAt, fmtNs } from '../lib.tsx';
 
 export type Cursors = [number, number];
@@ -14,50 +14,44 @@ export interface CursorStats {
   partial: boolean;
 }
 
-/** Time each thread spent in each state between the cursors, from the loaded THREAD segments. */
-export function useCursorStats(data: TimelineData | null, cur: Cursors | null, focus: string | null): CursorStats | null {
-  return useMemo(() => {
-    if (!data || !cur) return null;
-    const a = Math.min(cur[0], cur[1]);
-    const b = Math.max(cur[0], cur[1]);
-    const d = b - a;
-    if (d <= 0) return null;
-    const ov = (s: number, e: number) => Math.max(0, Math.min(e, b) - Math.max(s, a));
-    const label = new Map(data.lanes.map((l) => [l.key, l.label]));
-    const rows: Row[] = [];
-    for (const ln of data.lanes) {
-      const r: Row = { key: ln.key, label: ln.label, prio: ln.prio, run: 0, ready: 0, ipc: 0, other: 0 };
-      for (const [s, e, st] of ln.segs) {
-        if (e <= a) continue;
-        if (s >= b) break;
-        const o = ov(s, e);
-        if (st === 'RUNNING') r.run += o;
-        else if (st === 'READY') r.ready += o;
-        else if (st === 'SEND' || st === 'REPLY') r.ipc += o;
-        else r.other += o;
-      }
-      // Leave out the kernel idle threads and threads that sat message-blocked for the whole range
-      // (e.g. shells waiting on a terminal): neither competed for a CPU here.
-      const idleThread = ln.prio === 0 && /idle/.test(ln.label);
-      const parked = r.run + r.ready === 0 && r.ipc >= 0.99 * d;
-      if (r.run + r.ready + r.ipc > 0 && !idleThread && !parked) rows.push(r);
+/**
+ * Time each thread spent in each state between the cursors. Computed by the engine (GET /window), the same
+ * code the investigator's window_stats tool and verifier use, so the readout and the AI's claims cannot disagree.
+ */
+export function useCursorStats(traceId: string, cur: Cursors | null, focus: string | null): CursorStats | null {
+  const [stats, setStats] = useState<CursorStats | null>(null);
+  const a = cur ? Math.round(Math.min(cur[0], cur[1])) : 0;
+  const b = cur ? Math.round(Math.max(cur[0], cur[1])) : 0;
+  useEffect(() => {
+    if (!cur || b <= a) {
+      setStats(null);
+      return;
     }
-    rows.sort((p, q) => Number(q.key === focus) - Number(p.key === focus) || q.run + q.ready - (p.run + p.ready) || q.ipc - p.ipc);
-    const cpus = data.cpus.map((c) => {
-      const by = new Map<string, number>();
-      let busy = 0;
-      for (const [s, e, k] of c.segs) {
-        const o = ov(s, e);
-        if (!o) continue;
-        busy += o;
-        by.set(k, (by.get(k) ?? 0) + o);
-      }
-      const top = [...by].sort((p, q) => q[1] - p[1]).slice(0, 3).map(([k, ns]) => ({ label: label.get(k) ?? k, ns }));
-      return { cpu: c.cpu, busy, top };
-    });
-    const unobserved = data.gaps.reduce((t, [s, e]) => t + ov(s, e), 0);
-    return { a, b, d, rows, cpus, unobserved, partial: a < data.start || b > data.end };
-  }, [data, cur, focus]);
+    let live = true;
+    // Debounced: a cursor drag fires many changes; keep showing the last numbers until the new ones arrive.
+    const t = setTimeout(() => {
+      api.window(traceId, a, b).then(
+        (w) => {
+          if (!live) return;
+          const rows: Row[] = w.threads.map((x) => ({ key: x.key, label: x.label, prio: x.prio, run: x.runNs, ready: x.readyNs, ipc: x.ipcNs, other: x.otherNs }));
+          rows.sort((p, q) => Number(q.key === focus) - Number(p.key === focus));
+          setStats({
+            a, b, d: b - a, rows,
+            cpus: w.cpus.map((c) => ({ cpu: c.cpu, busy: c.busyNs, top: c.top.map((x) => ({ label: x.label, ns: x.ns })) })),
+            unobserved: w.unobservedNs,
+            partial: false,
+          });
+        },
+        () => { if (live) setStats(null); },
+      );
+    }, 120);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- cur is captured through a/b
+  }, [traceId, a, b, focus]);
+  return stats;
 }
 
 const pct = (x: number, d: number) => `${Math.round((100 * x) / d)}%`;

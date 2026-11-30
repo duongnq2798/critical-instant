@@ -391,7 +391,7 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
     return null;
   };
 
-  const stats = useCursorStats(data, cur, focus);
+  const stats = useCursorStats(id, cur, focus);
 
   if (meta.status === 'error') return <div className="page"><ErrorBox error={meta.error} /></div>;
   const [va, vb] = view;
