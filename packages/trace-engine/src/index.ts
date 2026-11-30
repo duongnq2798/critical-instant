@@ -12,3 +12,5 @@ export { simulate, SCENARIOS } from './synth.ts';
 export type { ScenarioSpec } from './synth.ts';
 export { timelineWindow } from './timeline.ts';
 export type { TimelineData } from './timeline.ts';
+export { windowStats, resolveThread, spanInstances, threadStates, threadMetricsOf, overview, QueryError } from './query.ts';
+export type { QueryContext, WindowStats, WindowThreadRow } from './query.ts';
