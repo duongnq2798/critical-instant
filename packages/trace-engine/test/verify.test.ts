@@ -57,3 +57,45 @@ test('preempted_by on the synthetic regression: camera worker ran while control 
   assert.ok(v1.status === 'verified' || v2.status === 'verified', JSON.stringify([v1, v2]));
   assert.equal(verifyAssertion(sctx, { type: 'preempted_by', victim: '4101:1', culprit: '4104:1', from: miss.start, to: miss.end }).status, 'contradicted');
 });
+
+// Final-review fixes (C1, C2, I1, window and input checks).
+const W0 = 3837122546, W1 = 3943261628; // worst control_cycle instance: 106.14 ms, 96.81 ms of it unobserved
+
+test('C1: unobserved time is never credited to a thread', () => {
+  const observed = (W1 - W0) - reg.model.gaps.reduce((t, g) => t + Math.max(0, Math.min(g.end, W1) - Math.max(g.start, W0)), 0);
+  const v = verifyAssertion(ctx, { type: 'state_time', thread: '794651:2', state: 'RUNNING', from: W0, to: W1, ns: 105_600_000 });
+  assert.equal(v.status, 'contradicted', JSON.stringify(v));
+  assert.ok((v.actual as number) <= observed, `${v.actual} > observed ${observed}`);
+});
+
+test('C2: a lower-priority thread cannot be verified as the preemptor', () => {
+  const syn = analyzeTrace(parseTraceText(simulate(SCENARIOS.regression)));
+  const sctx: QueryContext = { name: 'syn', ...syn };
+  const end = syn.model.end;
+  for (const low of ['4104:1', '4105:1', '4103:1', '4102:1']) {
+    const v = verifyAssertion(sctx, { type: 'preempted_by', victim: '4101:1', culprit: low, from: 0, to: end });
+    assert.equal(v.status, 'contradicted', `${low}: ${JSON.stringify(v)}`);
+  }
+  assert.equal(verifyAssertion(sctx, { type: 'preempted_by', victim: '4101:1', culprit: '4106:1', from: 0, to: end }).status, 'verified');
+});
+
+test('I1: state_time counts threads the readout hides (OTHER time, parked threads)', () => {
+  const syn = analyzeTrace(parseTraceText(simulate(SCENARIOS.regression)));
+  const sctx: QueryContext = { name: 'syn', ...syn };
+  const a = 1_000_000, b = 2_000_000;
+  let other = 0;
+  for (const i of syn.model.threads.get('4106:1')!.intervals) {
+    if (!['RUNNING', 'READY', 'SEND', 'REPLY'].includes(i.state)) other += Math.max(0, Math.min(i.end, b) - Math.max(i.start, a));
+  }
+  assert.ok(other > 0, 'fixture: camera worker has OTHER time in the window');
+  assert.equal(verifyAssertion(sctx, { type: 'state_time', thread: '4106:1', state: 'OTHER', from: a, to: b, ns: other }).status, 'verified');
+});
+
+test('windows outside the trace and malformed fields are unverifiable, not contradicted', () => {
+  const past = reg.model.end + 1e9;
+  assert.equal(verifyAssertion(ctx, { type: 'unobserved', from: past, to: past + 1e6, ns: 0 }).status, 'unverifiable');
+  assert.equal(verifyAssertion(ctx, { type: 'preempted_by', victim: '794651:3', culprit: '794651:2', from: past, to: past + 1e6 }).status, 'unverifiable');
+  assert.equal(verifyAssertion(ctx, { type: 'state_time', thread: '794651:3', state: 'BOGUS' as never, from: A, to: B, ns: 1 }).status, 'unverifiable');
+  assert.equal(verifyAssertion(ctx, { type: 'cpu_share', thread: '794651:3', cpu: 0, from: A, to: B } as never).status, 'unverifiable');
+  assert.equal(verifyAssertion(ctx, { type: 'span_count', span: 'control_cycle', field: 'nope' as never, value: 416 }).status, 'unverifiable');
+});

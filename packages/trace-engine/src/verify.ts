@@ -1,6 +1,6 @@
 import { compareAnalyses } from './compare.ts';
 import { gapOverlap } from './model.ts';
-import { resolveThread, windowStats, QueryError } from './query.ts';
+import { checkWindow, observedOverlap, resolveThread, threadStateTime, QueryError } from './query.ts';
 import type { QueryContext } from './query.ts';
 
 export type StateBucket = 'RUNNING' | 'READY' | 'SEND_REPLY' | 'OTHER';
@@ -22,6 +22,7 @@ const closeNs = (claim: number, actual: number) => Math.abs(claim - actual) <= M
 const closeRel = (claim: number, actual: number) => (actual === 0 ? Math.abs(claim) < 1e-9 : Math.abs(claim - actual) <= 0.05 * Math.abs(actual));
 const judge = (ok: boolean, actual: number | string, note?: string): Verdict => ({ status: ok ? 'verified' : 'contradicted', actual, ...(note ? { note } : {}) });
 const unv = (note: string): Verdict => ({ status: 'unverifiable', note });
+const STATES: StateBucket[] = ['RUNNING', 'READY', 'SEND_REPLY', 'OTHER'];
 const isNum = (...xs: unknown[]) => xs.every((x) => typeof x === 'number' && Number.isFinite(x));
 
 export function verifyAssertion(ctx: QueryContext, a: Assertion): Verdict {
@@ -33,19 +34,22 @@ export function verifyAssertion(ctx: QueryContext, a: Assertion): Verdict {
         const key = resolveThread(m, a.thread);
         if (!key) return unv(`unknown or ambiguous thread "${a.thread}"`);
         if (!isNum(a.ns)) return unv('ns must be a number');
-        const w = windowStats(m, a.from, a.to);
-        const r = w.threads.find((t) => t.key === key);
-        const actual = !r ? 0 : a.state === 'RUNNING' ? r.runNs : a.state === 'READY' ? r.readyNs : a.state === 'SEND_REPLY' ? r.ipcNs : r.otherNs;
+        if (!STATES.includes(a.state)) return unv(`state must be one of ${STATES.join(', ')}`);
+        checkWindow(m, a.from, a.to);
+        // Straight from the thread's intervals (observed time only), without the readout's display filters.
+        const r = threadStateTime(m, key, a.from, a.to);
+        const actual = a.state === 'RUNNING' ? r.runNs : a.state === 'READY' ? r.readyNs : a.state === 'SEND_REPLY' ? r.ipcNs : r.otherNs;
         return judge(closeNs(a.ns, actual), actual);
       }
       case 'cpu_share': {
         const key = resolveThread(m, a.thread);
         if (!key) return unv(`unknown or ambiguous thread "${a.thread}"`);
+        if (!isNum(a.ns, a.cpu)) return unv('cpu and ns must be numbers');
         const list = m.runByCpu[a.cpu];
         if (!list) return unv(`no CPU ${a.cpu}`);
-        windowStats(m, a.from, a.to); // same window checks as everywhere else
+        checkWindow(m, a.from, a.to);
         let actual = 0;
-        for (const s of list) if (s.key === key) actual += Math.max(0, Math.min(s.end, a.to) - Math.max(s.start, a.from));
+        for (const s of list) if (s.key === key) actual += observedOverlap(m, s.start, s.end, a.from, a.to);
         return judge(closeNs(a.ns, actual), actual);
       }
       case 'span_duration': {
@@ -59,6 +63,8 @@ export function verifyAssertion(ctx: QueryContext, a: Assertion): Verdict {
       case 'span_count': {
         const sm = ctx.analysis.spans.find((s) => s.name === a.span);
         if (!sm) return unv(`no span "${a.span}"`);
+        if (a.field !== 'count' && a.field !== 'violations') return unv('field must be count or violations');
+        if (!isNum(a.value)) return unv('value must be a number');
         const actual = a.field === 'count' ? sm.stats.count : sm.violations;
         return judge(a.value === actual, actual);
       }
@@ -71,7 +77,8 @@ export function verifyAssertion(ctx: QueryContext, a: Assertion): Verdict {
         return judge(closeRel(a.ns, actual) || closeNs(a.ns, actual), actual);
       }
       case 'unobserved': {
-        if (!isNum(a.from, a.to) || !(a.to > a.from)) return unv('window must have to > from');
+        if (!isNum(a.ns)) return unv('ns must be a number');
+        checkWindow(m, a.from, a.to);
         const actual = gapOverlap(m, a.from, a.to);
         return judge(closeNs(a.ns, actual), actual);
       }
@@ -87,12 +94,27 @@ export function verifyAssertion(ctx: QueryContext, a: Assertion): Verdict {
         const v = resolveThread(m, a.victim);
         const c = resolveThread(m, a.culprit);
         if (!v || !c) return unv('unknown or ambiguous thread');
-        if (!isNum(a.from, a.to) || !(a.to > a.from)) return unv('window must have to > from');
-        const ready = m.threads.get(v)!.intervals.filter((i) => i.state === 'READY' && i.end > a.from && i.start < a.to);
-        const running = m.threads.get(c)!.intervals.filter((i) => i.state === 'RUNNING' && i.end > a.from && i.start < a.to);
+        checkWindow(m, a.from, a.to);
+        const vt = m.threads.get(v)!;
+        const ct = m.threads.get(c)!;
+        if (vt.prio == null || ct.prio == null) return unv('thread priority unknown in this trace');
+        // A thread can only keep another off a CPU if it runs at the same or a higher priority.
+        if (ct.prio < vt.prio) return { status: 'contradicted', actual: 0, note: `culprit priority ${ct.prio} is below the victim's ${vt.prio}, so it cannot preempt it` };
+        // Count observed time the culprit RUNNING on the CPU the victim was waiting for: the CPU the victim
+        // next ran on after that READY stretch (or the CPU its READY event was logged on, if it never ran again).
+        const vi = vt.intervals;
         let overlap = 0;
-        for (const r of ready) for (const x of running) overlap += Math.max(0, Math.min(r.end, x.end, a.to) - Math.max(r.start, x.start, a.from));
-        return judge(overlap >= 1_000, overlap, 'ns the culprit was RUNNING while the victim was READY');
+        for (let k = 0; k < vi.length; k++) {
+          const r = vi[k];
+          if (r.state !== 'READY' || r.end <= a.from || r.start >= a.to) continue;
+          const next = vi.slice(k + 1).find((x) => x.state === 'RUNNING');
+          const cpu = next ? next.cpu : r.cpu;
+          for (const x of ct.intervals) {
+            if (x.state !== 'RUNNING' || x.cpu !== cpu || x.end <= r.start || x.start >= r.end) continue;
+            overlap += observedOverlap(m, Math.max(r.start, x.start), Math.min(r.end, x.end), a.from, a.to);
+          }
+        }
+        return judge(overlap >= 1_000, overlap, 'observed ns the culprit ran, at equal or higher priority, on the CPU the victim was waiting for');
       }
       default:
         return unv(`unknown assertion type "${(a as { type?: unknown }).type}"`);

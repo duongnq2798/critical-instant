@@ -14,7 +14,8 @@ export interface WindowStats {
   cpus: { cpu: number; busyNs: number; top: { key: string; label: string; ns: number }[] }[];
 }
 
-function checkWindow(model: TraceModel, from: number, to: number) {
+/** Throws QueryError unless [from, to] is a forward window that overlaps the trace. */
+export function checkWindow(model: TraceModel, from: number, to: number) {
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) throw new QueryError(`window must have to > from (got ${from}, ${to})`);
   if (to <= model.start || from >= model.end) throw new QueryError(`window ${fmtNs(from)}..${fmtNs(to)} is outside the trace (0..${fmtNs(model.end)})`);
 }
@@ -34,25 +35,42 @@ export function resolveThread(model: TraceModel, ref: string): string | null {
   return hits.length === 1 ? hits[0].key : null;
 }
 
-/** Time each thread spent per state in [from, to], per-CPU occupancy, and unobserved time. */
+/**
+ * Overlap of [s, e] with [from, to], minus the unobserved stretches (no event on any CPU) inside it.
+ * A thread's state is only known while the trace is observing, so gap time is never credited to a thread or CPU.
+ */
+export function observedOverlap(model: TraceModel, s: number, e: number, from: number, to: number): number {
+  const a = Math.max(s, from);
+  const b = Math.min(e, to);
+  return b > a ? b - a - gapOverlap(model, a, b) : 0;
+}
+
+/** Observed ns one thread spent per state bucket in [from, to]. No display filtering: this is the verifier's ground truth. */
+export function threadStateTime(model: TraceModel, key: string, from: number, to: number) {
+  const r = { runNs: 0, readyNs: 0, ipcNs: 0, otherNs: 0 };
+  const th = model.threads.get(key);
+  if (!th) return r;
+  for (const iv of th.intervals) {
+    if (iv.end <= from) continue;
+    if (iv.start >= to) break;
+    const o = observedOverlap(model, iv.start, iv.end, from, to);
+    if (iv.state === 'RUNNING') r.runNs += o;
+    else if (iv.state === 'READY') r.readyNs += o;
+    else if (iv.state === 'SEND' || iv.state === 'REPLY') r.ipcNs += o;
+    else r.otherNs += o;
+  }
+  return r;
+}
+
+/** Observed time each thread spent per state in [from, to], per-CPU occupancy, and unobserved time. */
 export function windowStats(model: TraceModel, from: number, to: number): WindowStats {
   checkWindow(model, from, to);
   const d = to - from;
-  const ov = (s: number, e: number) => Math.max(0, Math.min(e, to) - Math.max(s, from));
   const threads: WindowThreadRow[] = [];
   for (const th of model.threads.values()) {
     const label = threadLabel(th);
     if (th.idle || isKernelIdle(label, th.prio)) continue;
-    const r: WindowThreadRow = { key: th.key, label, prio: th.prio, runNs: 0, readyNs: 0, ipcNs: 0, otherNs: 0 };
-    for (const iv of th.intervals) {
-      if (iv.end <= from) continue;
-      if (iv.start >= to) break;
-      const o = ov(iv.start, iv.end);
-      if (iv.state === 'RUNNING') r.runNs += o;
-      else if (iv.state === 'READY') r.readyNs += o;
-      else if (iv.state === 'SEND' || iv.state === 'REPLY') r.ipcNs += o;
-      else r.otherNs += o;
-    }
+    const r: WindowThreadRow = { key: th.key, label, prio: th.prio, ...threadStateTime(model, th.key, from, to) };
     // Threads message-blocked for the whole range (e.g. a shell waiting on a terminal) did not compete for a CPU.
     const parked = r.runNs + r.readyNs === 0 && r.ipcNs >= 0.99 * d;
     if (r.runNs + r.readyNs + r.ipcNs > 0 && !parked) threads.push(r);
@@ -63,7 +81,7 @@ export function windowStats(model: TraceModel, from: number, to: number): Window
     let busyNs = 0;
     for (const s of list) {
       if (s.start >= to) break;
-      const o = ov(s.start, s.end);
+      const o = observedOverlap(model, s.start, s.end, from, to);
       if (!o) continue;
       if (model.threads.get(s.key)?.idle) continue;
       busyNs += o;
