@@ -92,7 +92,7 @@ On the real QNX 8.0 captures:
 
 The AI investigator, measured ([evidence](evidence/INVESTIGATE_EVAL.md)):
 
-- **Simulator scenarios:** on 8 scenarios with a known injected fault, the reported cause matched every time. 78 claims were verified and none contradicted. Total cost: $0.98.
+- **Simulator scenarios:** on 8 scenarios with a known injected fault, the reported cause matched every time. 78 claims were verified and none contradicted. Total cost: $0.99.
 - **Real QNX regression capture:**
   - 13 of 13 claims were verified, for $0.22.
   - It identified one of the two changes the run made: the sensor server doing more work per request.

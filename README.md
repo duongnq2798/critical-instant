@@ -60,6 +60,8 @@ Critical Instant does that reading deterministically:
 
 The rules say *what* went wrong. `instant investigate` goes after *why*. Claude (`claude-opus-5-5`) walks the trace through read-only tools: overview, span instances, per-window state time, thread states. It then submits a report in which every factual statement carries a machine-checkable assertion, for example "thread 794651:3 was READY for 4.46 ms between t₁ and t₂". The engine recomputes each assertion from the trace and marks it **verified**, **contradicted** (with the real value) or **not checkable**. If a claim is contradicted, Claude gets one chance to correct it. Any claim still wrong after that stays in the report, struck through. The summary, the cause statement and the interpretation are Claude’s own words and are labelled "not checked".
 
+Excerpt of the recorded run ([full run](examples/investigations/qnx-regression.json)):
+
 ```
 $ instant investigate regression.txt.gz --baseline baseline.txt.gz -o run.json
 Investigation of qnx80-vbox-regression.txt.gz (live) vs qnx80-vbox-baseline.txt.gz · claude-opus-5-5 · 14 tool calls · $0.22
@@ -71,7 +73,7 @@ Investigation of qnx80-vbox-regression.txt.gz (live) vs qnx80-vbox-baseline.txt.
 ```
 
 - **Measured, not claimed.**
-  - On 8 simulator scenarios with a known injected fault, the reported cause matched every time, and none of the 78 claims was contradicted ($0.98 in total).
+  - On 8 simulator scenarios with a known injected fault, the reported cause matched every time, and none of the 78 claims was contradicted ($0.99 in total).
   - On the real QNX regression capture, Claude found one of the two changes the run made: the slower sensor server. It did not name the priority-55 load threads.
   - The exact numbers and limits are in [INVESTIGATE_EVAL.md](docs/evidence/INVESTIGATE_EVAL.md).
 - **No key needed to see it.** The recorded runs in [`examples/investigations`](examples/investigations) appear in the web app under Investigate, labelled "Recorded run".
@@ -84,7 +86,7 @@ Requires Node.js ≥ 22.18 (runs TypeScript directly, no build step) and pnpm.
 
 ```sh
 pnpm install
-pnpm test                         # 42 tests: parser (incl. a real QNX 8.0 trace), engine, verifier, investigator, CLI, API, MCP
+pnpm test                         # 51 tests: parser (incl. a real QNX 8.0 trace), engine, verifier, investigator, CLI, API, MCP
 node packages/cli/src/main.ts sample            # writes examples/traces/synthetic-*.txt
 node packages/cli/src/main.ts analyze examples/traces/synthetic-regression.txt
 pnpm build:web && pnpm api        # open http://127.0.0.1:8787

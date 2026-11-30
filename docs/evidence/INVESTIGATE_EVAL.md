@@ -6,25 +6,25 @@ Each candidate is the simulator's healthy system with a known injected fault (or
 
 Grading is deterministic code, not a model. The report's `cause.category` must match the injected fault, and for preemption and IPC faults `cause.threads` must include the injected process:
 
-- none: `none`
+- none: `none`. This is a control: with the same seed and no fault, the candidate trace is identical to the baseline except for the two header lines that name the scenario.
 - hog (camera workers at priority 55, above control at 50): `preemption` with a `4106:*` thread
 - slowServer (sensor server compute 85-110 µs instead of 35-45 µs): `ipc_server` with a `4102:*` thread
 - combined (all three faults; the worst misses are verified camera-worker preemption): `preemption` with a `4106:*` thread
 
 An interrupt-storm-only scenario was left out: on its own it produces no timing regression (the gate passes on both seeds), so it has no unambiguous correct answer. This eval therefore does not test interrupt attribution.
 
-**Result: 8 of 8 correct.** Claims contradicted by the trace across all eval runs: 0 (78 verified). Eval spend: $0.98.
+**Result: 8 of 8 correct.** Claims contradicted by the trace across all eval runs: 0 (78 verified). Eval spend: $0.985.
 
-| Seed | Injected fault | Reported cause | Grade | Claims verified / contradicted / not checkable | Correction rounds | Cost |
-|---|---|---|---|---|---|---|
-| 7 | none | none  | correct | 6 / 0 / 0 | 0 | $0.07 |
-| 7 | hog | preemption 4106:1 4106:2 | correct | 10 / 0 / 0 | 0 | $0.11 |
-| 7 | slowServer | ipc_server 4102:1 | correct | 9 / 0 / 0 | 0 | $0.09 |
-| 7 | combined | preemption 4106:1 4106:2 | correct | 13 / 0 / 0 | 0 | $0.14 |
-| 11 | none | none  | correct | 5 / 0 / 0 | 0 | $0.06 |
-| 11 | hog | preemption 4106:1 4106:2 | correct | 13 / 0 / 0 | 0 | $0.24 |
-| 11 | slowServer | ipc_server 4102:1 | correct | 7 / 0 / 0 | 0 | $0.12 |
-| 11 | combined | preemption 4106:1 4106:2 | correct | 15 / 0 / 0 | 0 | $0.16 |
+| Seed | Injected fault | control_cycle budget misses, baseline → candidate | Reported cause | Grade | Claims verified / contradicted / not checkable | Correction rounds | Cost |
+|---|---|---|---|---|---|---|---|
+| 7 | none | 0 → 0 | none  | correct | 6 / 0 / 0 | 0 | $0.07 |
+| 7 | hog | 0 → 1 | preemption 4106:1 4106:2 | correct | 10 / 0 / 0 | 0 | $0.11 |
+| 7 | slowServer | 0 → 0 | ipc_server 4102:1 | correct | 9 / 0 / 0 | 0 | $0.09 |
+| 7 | combined | 0 → 19 | preemption 4106:1 4106:2 | correct | 13 / 0 / 0 | 0 | $0.14 |
+| 11 | none | 0 → 0 | none  | correct | 5 / 0 / 0 | 0 | $0.06 |
+| 11 | hog | 0 → 0 | preemption 4106:1 4106:2 | correct | 13 / 0 / 0 | 0 | $0.24 |
+| 11 | slowServer | 0 → 0 | ipc_server 4102:1 | correct | 7 / 0 / 0 | 0 | $0.12 |
+| 11 | combined | 0 → 13 | preemption 4106:1 4106:2 | correct | 15 / 0 / 0 | 0 | $0.16 |
 
 Runs: `examples/investigations/eval/`. These are simulated traces, labelled synthetic. They test the method against a known answer, not QNX itself.
 
@@ -32,6 +32,7 @@ Runs: `examples/investigations/eval/`. These are simulated traces, labelled synt
 
 - **The cause was correct in every scenario, and no claim was contradicted.** Because no claim was wrong, the correction round never ran, and the verifier's value here is that it confirmed 78 claims rather than that it caught errors. Its ability to catch wrong claims is pinned by unit tests (`packages/trace-engine/test/verify.test.ts`, `packages/investigate/test/investigate.test.ts`).
 - **The engine does much of the work.** The `overview` tool includes the baseline comparison, which already names the threads whose metrics regressed. The eval measures whether the agent turns that evidence into the right cause, with checked numbers. It does not measure whether the agent beats the engine.
+- **Most faults did not break the budget.** Only the combined scenario pushed `control_cycle` past its 400 µs budget repeatedly (19 and 13 misses); hog on seed 7 caused a single miss. In the other fault scenarios the regression shows in latency and CPU metrics, not in misses, so the agent had to find it in the baseline comparison.
 - **Eight scenarios from one simulator is a small sample.** Treat 8 of 8 as "works on the cases it was built for", not as an accuracy figure for real systems.
 
 ## Recorded runs on the bundled traces
@@ -50,11 +51,15 @@ Run with `instant investigate <candidate> --baseline <baseline> -o …` and serv
 
 The report found the first. It measured, with verified claims, that sensor's CPU use rose from 11.6 % to 16.7 %, and named sensor as the cause in the worst fully observed misses. It did not name the priority-55 load threads. Its interpretation also says that sensor running about 4.4 ms at a stretch may hide VirtualBox stalls shorter than the 5 ms gap threshold, which the trace cannot rule out. The run is published as recorded and was not repeated.
 
+## Re-checked with the stricter verifier
+
+On 2026-12-01 the verifier was tightened after review: time the trace did not observe is never credited to a thread, `preempted_by` requires the culprit to run at the victim's priority or higher, and malformed fields or windows outside the trace are "not checkable". Every stored claim in the runs above was recomputed with it (`node scripts/reverify-investigations.ts`, no model calls). No verdict changed.
+
 ## Spend
 
 | Run | Cost |
 |---|---|
 | Smoke test (synthetic regression) | $0.13 |
-| Ground-truth eval, 8 runs | $0.98 |
+| Ground-truth eval, 8 runs | $0.99 |
 | Recorded runs, 2 | $0.40 |
-| **Total** | **$1.51** |
+| **Total** | **$1.52** |
