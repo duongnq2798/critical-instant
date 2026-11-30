@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
 import { api } from '../api.ts';
 import type { TimelineData } from '../api.ts';
-import { ErrorBox, Skeleton, fmtNs, useAsync } from '../lib.tsx';
+import { ErrorBox, Skeleton, fmtAt, fmtNs, useAsync } from '../lib.tsx';
+import { CursorReadout, useCursorStats } from '../components/CursorReadout.tsx';
+import type { Cursors } from '../components/CursorReadout.tsx';
 
 const LABEL_W = 230;
 const AXIS_H = 28;
@@ -63,6 +66,9 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
     return v && v.length === 2 && v.every(Number.isFinite) ? (v as [number, number]) : null;
   }, [q]);
   const focus = q.get('thread');
+  // A/B measurement cursors; an opened miss arrives with them already around it.
+  const [cur, setCur] = useState<Cursors | null>(null);
+  useEffect(() => setCur(hl ? [hl[0], hl[1]] : null), [hl]);
 
   const initial = useCallback((): [number, number] => {
     const f = Number(q.get('from'));
@@ -155,7 +161,7 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
       g.lineTo(x, height);
       g.stroke();
       g.fillStyle = muted;
-      g.fillText(fmtNs(t), x + 4, AXIS_H / 2);
+      g.fillText(fmtAt(t, step), x + 4, AXIS_H / 2);
     }
 
     // unobserved (silent gaps): no event on any CPU — a neutral hatch, never a data colour
@@ -207,6 +213,26 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
         g.setLineDash([4, 3]);
         g.strokeRect(x0 + 0.5, AXIS_H + 0.5, x1 - x0 - 1, height - AXIS_H - 1);
         g.setLineDash([]);
+      }
+    }
+
+    // A/B band and its width, written on the axis like a scope's delta readout
+    if (cur) {
+      const x0 = X(Math.min(cur[0], cur[1]));
+      const x1 = X(Math.max(cur[0], cur[1]));
+      const cx0 = Math.max(LABEL_W, x0);
+      const cx1 = Math.min(LABEL_W + plotW, x1);
+      if (cx1 > cx0) {
+        g.fillStyle = 'rgba(230, 238, 242, 0.06)';
+        g.fillRect(cx0, AXIS_H, cx1 - cx0, height - AXIS_H);
+        const txt = `B − A  ${fmtNs(Math.abs(cur[1] - cur[0]))}`;
+        g.font = `500 11px ${mono}`;
+        const tw = g.measureText(txt).width + 12;
+        const mx = Math.min(Math.max((cx0 + cx1) / 2 - tw / 2, LABEL_W + 24), LABEL_W + plotW - tw);
+        g.fillStyle = css.getPropertyValue('--bg').trim();
+        g.fillRect(mx, 3, tw, AXIS_H - 8);
+        g.fillStyle = css.getPropertyValue('--cursor').trim();
+        g.fillText(txt, mx + 6, AXIS_H / 2 - 1);
       }
     }
 
@@ -297,7 +323,7 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
       g.lineTo(width, y + LANE_H + 0.5);
       g.stroke();
     });
-  }, [data, view, width, height, plotW, lanes, laneTop, hl, focus, budgets]);
+  }, [data, view, width, height, plotW, lanes, laneTop, hl, focus, budgets, cur]);
 
   // ---------- interaction ----------
   const clampView = useCallback(
@@ -365,6 +391,8 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
     return null;
   };
 
+  const stats = useCursorStats(data, cur, focus);
+
   if (meta.status === 'error') return <div className="page"><ErrorBox error={meta.error} /></div>;
   const [va, vb] = view;
 
@@ -380,10 +408,11 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           <span className="ledger muted" style={{ fontSize: 12 }} aria-live="polite">
-            {fmtNs(va)} → {fmtNs(vb)} · {fmtNs(vb - va)} {loading ? '· loading…' : ''}
+            {fmtNs(va)} to {fmtNs(vb)} · {fmtNs(vb - va)} {loading ? '· loading…' : ''}
           </span>
-          <button className="btn" onClick={() => zoomAt(0.5, LABEL_W + plotW / 2)} aria-label="Zoom in">＋</button>
-          <button className="btn" onClick={() => zoomAt(2, LABEL_W + plotW / 2)} aria-label="Zoom out">－</button>
+          {!cur && <button className="btn" onClick={() => setCur([va + (vb - va) / 3, va + (2 * (vb - va)) / 3])}>Place A/B cursors</button>}
+          <button className="btn" onClick={() => zoomAt(0.5, LABEL_W + plotW / 2)} aria-label="Zoom in">+</button>
+          <button className="btn" onClick={() => zoomAt(2, LABEL_W + plotW / 2)} aria-label="Zoom out">{'−'}</button>
           {hl && <button className="btn" onClick={() => setView(clampView(hl[0] - (hl[1] - hl[0]) * 1.2, hl[1] + (hl[1] - hl[0]) * 1.2))}>Fit evidence</button>}
           <button className="btn" onClick={() => setView([0, duration])}>Whole trace</button>
         </div>
@@ -399,6 +428,21 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
         {data && data.gaps.length > 0 && <span><i className="hatch" />unobserved: no event on any CPU</span>}
       </div>
 
+      {cur && (
+        <CursorReadout
+          cur={cur}
+          resolution={(vb - va) / plotW}
+          stats={stats}
+          onZoom={() => {
+            const a = Math.min(cur[0], cur[1]);
+            const b = Math.max(cur[0], cur[1]);
+            const pad = Math.max((b - a) * 0.15, 2_000);
+            setView(clampView(a - pad, b + pad));
+          }}
+          onClear={() => setCur(null)}
+          colors={STATE_COLOR}
+        />
+      )}
       <div className="tl-wrap" ref={wrapRef}>
         {!data && !err && <div style={{ padding: 16 }}><Skeleton h={320} /></div>}
         {err && <div style={{ padding: 16 }}><ErrorBox error={err as never} /></div>}
@@ -444,6 +488,46 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
             }}
           />
         )}
+        {data && cur && ([0, 1] as const).map((k) => {
+          const t = cur[k];
+          const x = LABEL_W + ((t - va) / (vb - va)) * plotW;
+          if (x < LABEL_W - 1 || x > LABEL_W + plotW + 1) return null;
+          const move = (clientX: number) => {
+            const r = wrapRef.current!.getBoundingClientRect();
+            const nt = Math.min(duration, Math.max(0, va + ((clientX - r.left - LABEL_W) / plotW) * (vb - va)));
+            setCur((c) => (c ? (k === 0 ? [nt, c[1]] : [c[0], nt]) : c));
+          };
+          const drag = {
+            onPointerDown: (e: React.PointerEvent) => { e.currentTarget.setPointerCapture(e.pointerId); e.stopPropagation(); setTip(null); },
+            onPointerMove: (e: React.PointerEvent) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) move(e.clientX); },
+          };
+          return (
+            <div key={k} className="tl-cursor" style={{ left: x, height }}>
+              <div className="tl-cursor-hit" {...drag} aria-hidden />
+              <div
+                className="tl-cursor-handle"
+                role="slider"
+                tabIndex={0}
+                aria-label={`Cursor ${k ? 'B' : 'A'}`}
+                aria-valuemin={0}
+                aria-valuemax={Math.round(duration)}
+                aria-valuenow={Math.round(t)}
+                aria-valuetext={fmtAt(t, (vb - va) / plotW)}
+                {...drag}
+                onKeyDown={(e) => {
+                  const px = (vb - va) / plotW;
+                  const step = e.key === 'ArrowLeft' ? -px : e.key === 'ArrowRight' ? px : 0;
+                  if (!step && e.key !== 'Home' && e.key !== 'End') return;
+                  e.preventDefault();
+                  const nt = e.key === 'Home' ? va : e.key === 'End' ? vb : Math.min(duration, Math.max(0, t + step * (e.shiftKey ? 20 : 2)));
+                  setCur((c) => (c ? (k === 0 ? [nt, c[1]] : [c[0], nt]) : c));
+                }}
+              >
+                {k ? 'B' : 'A'}
+              </div>
+            </div>
+          );
+        })}
         {tip && (
           <div className="tl-tip" style={{ left: Math.min(tip.x + 14, width - 300), top: tip.y + 14 }}>
             {tip.lines.map((l, i) => (

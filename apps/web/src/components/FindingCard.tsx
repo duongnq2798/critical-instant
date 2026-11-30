@@ -44,10 +44,10 @@ export function FindingCard({ f, traceId, open: initial = false }: { f: Finding;
                   <li key={i}>
                     <span><TraceText>{e.label}</TraceText></span>
                     <span className="ledger muted" style={{ fontSize: 12 }}>
-                      {fmtNs(e.start)}{e.end !== undefined ? ` → ${fmtNs(e.end)}` : ''}{e.value ? ` · ${e.value}` : ''}
+                      {fmtNs(e.start)}{e.end !== undefined ? ` to ${fmtNs(e.end)}` : ''}{e.value ? ` · ${e.value}` : ''}
                     </span>
                     <button className="btn btn-ghost" style={{ height: 26, fontSize: 12 }} onClick={() => openWindow(e.start, e.end, e.thread)}>
-                      timeline →
+                      Open in timeline
                     </button>
                   </li>
                 ))}

@@ -20,17 +20,36 @@ export function Threads({ id }: { id: string }) {
   const [t, retry] = useAsync(() => api.trace(id), [id]);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'p99', dir: -1 });
   const [showIdle, setShowIdle] = useState(false);
+  const [scope, setScope] = useState<'involved' | 'all'>('involved');
+  // "Involved": threads of a process that carries probes, plus threads named by a warning or critical finding.
+  const tags = useMemo(() => {
+    const m = new Map<string, string[]>();
+    if (t.status !== 'ready') return m;
+    const a = t.data.analysis;
+    const probedPids = new Set(a.spans.map((sp) => sp.thread.split(':')[0]));
+    const probed = new Set(a.spans.map((sp) => sp.thread));
+    const flagged = new Set(a.findings.filter((f) => f.severity !== 'info').flatMap((f) => f.subjects));
+    for (const th of a.threads) {
+      const tg: string[] = [];
+      if (probed.has(th.key)) tg.push('probe');
+      else if (probedPids.has(String(th.pid))) tg.push('probed process');
+      if (flagged.has(th.key)) tg.push('in a finding');
+      if (tg.length) m.set(th.key, tg);
+    }
+    return m;
+  }, [t]);
+  const total = t.status === 'ready' ? t.data.analysis.threads.length : 0;
   const rows = useMemo(() => {
     if (t.status !== 'ready') return [];
     const col = COLS.find((c) => c.key === sort.key)!;
     return t.data.analysis.threads
-      .filter((x) => showIdle || !x.idle)
+      .filter((x) => (showIdle || !x.idle) && (scope === 'all' || tags.has(x.key)))
       .sort((a, b) => {
         const va = col.get(a);
         const vb = col.get(b);
         return (typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb))) * sort.dir;
       });
-  }, [t, sort, showIdle]);
+  }, [t, sort, showIdle, scope, tags]);
 
   if (t.status === 'loading') return <div className="page"><Loading label="Loading threads" /></div>;
   if (t.status === 'error') return <div className="page"><ErrorBox error={t.error} retry={retry} /></div>;
@@ -41,11 +60,17 @@ export function Threads({ id }: { id: string }) {
       <div className="page-head">
         <div>
           <h1>Threads</h1>
-          <p className="lead">Per-thread CPU time, READY→RUNNING scheduling latency and message-passing waits. Click a row to open its states in the timeline.</p>
+          <p className="lead">Per-thread CPU time, scheduling latency (READY until RUNNING) and message-passing waits. Involved threads belong to a probed process or appear in a warning or critical finding. Click a row to open it in the timeline.</p>
         </div>
-        <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }} className="ink2">
-          <input type="checkbox" checked={showIdle} onChange={(e) => setShowIdle(e.target.checked)} /> show idle threads
-        </label>
+        <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="seg" role="group" aria-label="Which threads">
+            <button aria-pressed={scope === 'involved'} onClick={() => setScope('involved')}>Involved ({tags.size})</button>
+            <button aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All threads ({total})</button>
+          </div>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }} className="ink2">
+            <input type="checkbox" checked={showIdle} onChange={(e) => setShowIdle(e.target.checked)} /> Show idle threads
+          </label>
+        </div>
       </div>
       <div className="card" style={{ overflowX: 'auto' }}>
         <table>
@@ -62,6 +87,7 @@ export function Threads({ id }: { id: string }) {
             </tr>
           </thead>
           <tbody>
+            {rows.length === 0 && <tr><td colSpan={COLS.length} className="muted">No thread matches. Choose All threads to see every thread in the trace.</td></tr>}
             {rows.map((r) => (
               <tr key={r.key} className="clickable" tabIndex={0} onClick={() => go(`/t/${encodeURIComponent(id)}/timeline?thread=${encodeURIComponent(r.key)}`)} onKeyDown={(e) => e.key === 'Enter' && go(`/t/${encodeURIComponent(id)}/timeline?thread=${encodeURIComponent(r.key)}`)}>
                 {COLS.map((c) => (
@@ -70,6 +96,7 @@ export function Threads({ id }: { id: string }) {
                       <>
                         <TraceText max={48}>{r.label}</TraceText>
                         {r.idle && <span className="muted" style={{ fontSize: 11 }}> idle</span>}
+                        {tags.get(r.key)?.map((tg) => <span key={tg} className={`tag${tg === 'in a finding' ? ' tag-warn' : ''}`}>{tg}</span>)}
                       </>
                     ) : c.key === 'p99' ? (
                       <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end' }}>

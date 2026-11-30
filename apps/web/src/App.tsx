@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { api } from './api.ts';
 import type { TraceSummary } from './api.ts';
-import { ProvBadge, useAsync, useRoute, go } from './lib.tsx';
+import { Glyph, Mark, ProvBadge, useAsync, useRoute, go } from './lib.tsx';
 import { Home } from './views/Home.tsx';
 import { Overview } from './views/Overview.tsx';
 import { Timeline } from './views/Timeline.tsx';
@@ -9,16 +9,6 @@ import { Threads } from './views/Threads.tsx';
 import { Compare } from './views/Compare.tsx';
 import { Library } from './views/Library.tsx';
 import { Capture } from './views/Capture.tsx';
-
-function Mark() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden>
-      <path d="M16 3 28 16 16 29 4 16Z" fill="none" stroke="var(--accent)" strokeWidth="1.8" />
-      <path d="M4 16h24" stroke="var(--warn)" strokeWidth="1.8" />
-      <path d="M11 16v-5M16 16V8M21 16v-3" stroke="var(--accent)" strokeWidth="1.8" opacity="0.6" />
-    </svg>
-  );
-}
 
 export function App() {
   const route = useRoute();
@@ -62,7 +52,7 @@ export function App() {
           <Mark />
           <span>
             <span className="brand-name">Critical Instant</span>
-            <span className="brand-sub" style={{ display: 'block' }}>QNX trace intelligence</span>
+            <span className="brand-sub">QNX trace intelligence</span>
           </span>
         </a>
         <div className="nav">
@@ -79,7 +69,7 @@ export function App() {
         <div className="side-foot">
           v0.1.0 · {readOnly ? 'public read-only demo' : 'runs locally'} · no telemetry
           <br />
-          <a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/t/traceprinter.html" target="_blank" rel="noreferrer noopener">traceprinter docs ↗</a>
+          <a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/t/traceprinter.html" target="_blank" rel="noreferrer noopener">traceprinter docs <Glyph name="out" size={10} /></a>
         </div>
       </nav>
       <main className="main" id="main">
@@ -116,7 +106,8 @@ export function App() {
                   )}
                 </span>
                 <a href="#/capture" aria-label={current.provenance === 'synthetic' ? 'capture a real trace' : 'how it was captured'}>
-                  <span className="proof-wide">{current.provenance === 'synthetic' ? 'capture a real trace' : 'how it was captured'} </span>→
+                  <span className="proof-wide">{current.provenance === 'synthetic' ? 'Capture a real trace' : 'How it was captured'}</span>
+                  <span className="proof-short" aria-hidden><Glyph name="arrow" size={11} /></span>
                 </a>
               </div>
             )}

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { api, ApiError } from '../api.ts';
 import type { TraceSummary } from '../api.ts';
 import type { Async } from '../lib.tsx';
-import { ErrorBox, Loading, ProvBadge, fmtInt, fmtNs, go } from '../lib.tsx';
+import { ErrorBox, Glyph, Loading, ProvBadge, fmtInt, fmtNs, go } from '../lib.tsx';
 
 export function Library({ traces, reload, readOnly }: { traces: Async<TraceSummary[]>; reload: () => void; readOnly: boolean }) {
   const [over, setOver] = useState(false);
@@ -94,9 +94,9 @@ pnpm build:web && pnpm api     # http://127.0.0.1:8787`}</div>
                   <td className="num">{t.cpuCount}</td>
                   <td className="num">{t.healthScore}</td>
                   <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>
-                    <span style={{ color: 'var(--crit)' }}>◆ {t.findings.critical}</span>{'  '}
-                    <span style={{ color: 'var(--warn)' }}>▲ {t.findings.warning}</span>{'  '}
-                    <span style={{ color: 'var(--info)' }}>● {t.findings.info}</span>
+                    <span style={{ color: 'var(--crit)' }} title="critical"><Glyph name="miss" size={9} /> {t.findings.critical}</span>{'  '}
+                    <span style={{ color: 'var(--warn)' }} title="warning"><Glyph name="warn" size={10} /> {t.findings.warning}</span>{'  '}
+                    <span style={{ color: 'var(--info)' }} title="info"><Glyph name="info" size={9} /> {t.findings.info}</span>
                   </td>
                   <td>
                     {!readOnly && !t.id.startsWith('sample-') && (

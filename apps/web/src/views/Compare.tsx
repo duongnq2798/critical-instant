@@ -1,13 +1,15 @@
 import { api } from '../api.ts';
-import type { MetricDelta, TraceSummary } from '../api.ts';
-import { Empty, ErrorBox, Loading, ProvBadge, fmtNs, go, useAsync } from '../lib.tsx';
+import type { MetricDelta, SpanInstances, TraceSummary } from '../api.ts';
+import { BudgetStrip, budgetScale } from '../components/BudgetStrip.tsx';
+import { Empty, ErrorBox, Glyph, Loading, ProvBadge, fmtNs, go, useAsync } from '../lib.tsx';
 
 const fmtVal = (d: MetricDelta, v: number) => (d.unit === 'ns' ? fmtNs(v) : `${v.toFixed(1)}${d.unit === '%' ? '%' : ''}`);
 
 export function Compare({ traces, q }: { traces: TraceSummary[]; q: URLSearchParams }) {
-  const base = q.get('base') ?? traces.find((t) => t.id === 'sample-baseline')?.id ?? traces[1]?.id ?? '';
-  const cand = q.get('candidate') ?? traces.find((t) => t.id === 'sample-regression')?.id ?? traces[0]?.id ?? '';
+  const base = q.get('base') ?? (traces.find((t) => t.id === 'qnx-baseline') ?? traces.find((t) => t.id === 'sample-baseline'))?.id ?? traces[1]?.id ?? '';
+  const cand = q.get('candidate') ?? (traces.find((t) => t.id === 'qnx-regression') ?? traces.find((t) => t.id === 'sample-regression'))?.id ?? traces[0]?.id ?? '';
   const [res, retry] = useAsync(() => (base && cand ? api.compare(base, cand) : Promise.resolve(null)), [base, cand]);
+  const [lines] = useAsync(() => (base && cand ? Promise.all([api.spans(base), api.spans(cand)]) : Promise.resolve(null)), [base, cand]);
   const set = (b: string, c: string) => go(`/compare?base=${encodeURIComponent(b)}&candidate=${encodeURIComponent(c)}`);
 
   return (
@@ -26,14 +28,14 @@ export function Compare({ traces, q }: { traces: TraceSummary[]; q: URLSearchPar
               {traces.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
-          <span aria-hidden className="muted" style={{ paddingBottom: 8 }}>→</span>
+          <span aria-hidden className="muted" style={{ paddingBottom: 10 }}><Glyph name="arrow" size={14} /></span>
           <label style={{ display: 'grid', gap: 4, fontSize: 12 }} className="muted">
             Candidate
             <select className="select" value={cand} onChange={(e) => set(base, e.target.value)}>
               {traces.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
-          <button className="btn btn-ghost" onClick={() => set(cand, base)}>swap</button>
+          <button className="btn btn-ghost" onClick={() => set(cand, base)}>Swap</button>
         </div>
       </div>
 
@@ -47,18 +49,28 @@ export function Compare({ traces, q }: { traces: TraceSummary[]; q: URLSearchPar
           <>
             <section className="card" style={{ borderColor: pass ? 'var(--ok)' : 'var(--crit)', marginBottom: 16 }} aria-live="polite">
               <div className="card-body" style={{ display: 'flex', gap: 24, alignItems: 'center', flexWrap: 'wrap' }}>
-                <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: '0.04em', color: pass ? 'var(--ok)' : 'var(--crit)' }} className="ledger">
-                  {pass ? '✓ PASS' : '✕ FAIL'}
+                <div className={`stamp ${pass ? 'stamp-pass' : 'stamp-fail'}`}>
+                  <Glyph name={pass ? 'ok' : 'fail'} size={24} />
+                  <span>{pass ? 'Pass' : 'Fail'}</span>
                 </div>
-                <div style={{ flex: 1, minWidth: 260 }}>
-                  <div style={{ fontWeight: 600 }}>{c.summary}</div>
-                  <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-                    Health <span className="ledger">{c.healthScore.baseline}</span> → <span className="ledger" style={{ color: c.healthScore.candidate < c.healthScore.baseline ? 'var(--crit)' : 'var(--ok)' }}>{c.healthScore.candidate}</span> · tolerance 20%
+                <div style={{ flex: 1, minWidth: 240 }}>
+                  <div style={{ fontWeight: 600 }}>
+                    {pass
+                      ? 'No timing metric got worse beyond the 20% tolerance.'
+                      : `${c.regressions.length} timing ${c.regressions.length === 1 ? 'metric' : 'metrics'} got worse beyond the 20% tolerance.`}
                   </div>
+                  <div className="ink2" style={{ fontSize: 13, marginTop: 4 }}>
+                    <span className="ledger">instant compare</span> gives the same verdict and exits with code {pass ? 0 : 1}.
+                  </div>
+                  {c.healthScore.baseline !== c.healthScore.candidate && <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
+                    Health <span className="ledger">{c.healthScore.baseline}</span> to <span className="ledger" style={{ color: c.healthScore.candidate < c.healthScore.baseline ? 'var(--crit)' : 'var(--ok)' }}>{c.healthScore.candidate}</span>
+                  </div>}
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}><ProvBadge p={b.provenance} /><ProvBadge p={k.provenance} /></div>
               </div>
             </section>
+
+            {lines.status === 'ready' && lines.data && <GateLines a={lines.data[0]} b={lines.data[1]} ids={[b.id, k.id]} />}
 
             <div className="grid g-main">
               <section className="card" aria-labelledby="reg-h">
@@ -84,13 +96,13 @@ export function Compare({ traces, q }: { traces: TraceSummary[]; q: URLSearchPar
                   )}
                 </div>
               </section>
-              <aside style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <aside style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0, overflowWrap: 'anywhere' }}>
                 <section className="card" aria-labelledby="nf-h">
                   <div className="card-head"><h2 id="nf-h">Finding changes</h2></div>
                   <div className="card-body" style={{ fontSize: 13 }}>
                     {c.newFindings.length + c.resolvedFindings.length === 0 && <p className="muted" style={{ margin: 0 }}>Same warnings and criticals in both traces.</p>}
-                    {c.newFindings.map((f, i) => <div key={'n' + i} style={{ marginBottom: 6 }}><span style={{ color: 'var(--crit)' }}>＋ new</span> {f}</div>)}
-                    {c.resolvedFindings.map((f, i) => <div key={'r' + i} style={{ marginBottom: 6 }}><span style={{ color: 'var(--ok)' }}>✓ resolved</span> {f}</div>)}
+                    {c.newFindings.map((f, i) => <div key={'n' + i} style={{ marginBottom: 6 }}><span style={{ color: 'var(--crit)' }}><Glyph name="miss" size={9} /> New</span> {f}</div>)}
+                    {c.resolvedFindings.map((f, i) => <div key={'r' + i} style={{ marginBottom: 6 }}><span style={{ color: 'var(--ok)' }}><Glyph name="ok" size={10} /> Resolved</span> {f}</div>)}
                   </div>
                 </section>
                 <section className="card" aria-labelledby="ci-h">
@@ -107,5 +119,22 @@ export function Compare({ traces, q }: { traces: TraceSummary[]; q: URLSearchPar
         );
       })()}
     </div>
+  );
+}
+
+/** Baseline over candidate, on one shared scale, so the change in misses is visible at a glance. */
+function GateLines({ a, b, ids }: { a: SpanInstances; b: SpanInstances; ids: [string, string] }) {
+  const name = (a.groups.find((g) => g.budgetNs) ?? a.groups[0])?.name;
+  const nameB = (b.groups.find((g) => g.budgetNs) ?? b.groups[0])?.name;
+  if (!name || name !== nameB) return null;
+  const scale = Math.max(budgetScale(a), budgetScale(b));
+  return (
+    <section className="card" aria-labelledby="gl-h" style={{ marginBottom: 16 }}>
+      <div className="card-head"><h2 id="gl-h">Budget line, before and after: <span className="ledger">{name}</span></h2></div>
+      <div className="card-body" style={{ display: 'grid', gap: 14 }}>
+        <div><div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Baseline</div><BudgetStrip traceId={ids[0]} data={a} height={96} compact scaleMax={scale} /></div>
+        <div><div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Candidate</div><BudgetStrip traceId={ids[1]} data={b} height={96} compact scaleMax={scale} /></div>
+      </div>
+    </section>
   );
 }

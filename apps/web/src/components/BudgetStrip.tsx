@@ -1,6 +1,20 @@
 import { useMemo, useState } from 'react';
 import type { SpanInstances } from '../api.ts';
-import { fmtNs, go } from '../lib.tsx';
+import { Glyph, fmtNs, go } from '../lib.tsx';
+
+/**
+ * The vertical scale of a budget line. One far outlier (e.g. a 100 ms hypervisor stall) would flatten
+ * every other bar, so it stops at max(4× budget, 1.25× p99); taller bars are cut and marked.
+ */
+export function budgetScale(data: SpanInstances): number {
+  const group = data.groups.find((g) => g.budgetNs) ?? data.groups[0];
+  if (!group) return 1;
+  const sorted = group.items.map((i) => i[1]).sort((p, q) => p - q);
+  const realMax = sorted[sorted.length - 1] ?? 0;
+  const p99 = sorted[Math.min(sorted.length - 1, Math.floor(0.99 * sorted.length))] ?? 0;
+  const b = group.budgetNs ?? 0;
+  return Math.max(b * 1.6, Math.min(realMax, Math.max(b * 4, p99 * 1.25)), 1);
+}
 
 /**
  * The budget line — Critical Instant's core picture. Every probe span instance is a bar whose
@@ -8,7 +22,7 @@ import { fmtNs, go } from '../lib.tsx';
  * cross it are misses, drawn red, and each miss opens the exact timeline window
  * ("Explain this miss"). Computed entirely from trace data.
  */
-export function BudgetStrip({ traceId, data, height = 150, compact = false }: { traceId: string; data: SpanInstances; height?: number; compact?: boolean }) {
+export function BudgetStrip({ traceId, data, height = 150, compact = false, scaleMax }: { traceId: string; data: SpanInstances; height?: number; compact?: boolean; scaleMax?: number }) {
   const group = data.groups.find((g) => g.budgetNs) ?? data.groups[0];
   const [hover, setHover] = useState<number | null>(null);
   const misses = useMemo(() => (group?.budgetNs ? group.items.map((it, i) => ({ i, it })).filter(({ it }) => it[1] > group.budgetNs!).sort((a, b) => b.it[1] - a.it[1]) : []), [group]);
@@ -17,12 +31,9 @@ export function BudgetStrip({ traceId, data, height = 150, compact = false }: { 
   const H = height;
   const pad = { t: 12, b: 18 };
   const span = Math.max(1, data.end - data.start);
-  // One far outlier (e.g. a 100 ms hypervisor stall) would flatten every other bar, so the scale
-  // stops at max(4× budget, 1.25× p99); taller bars are cut and marked, and the tooltip keeps the real value.
-  const sorted = group.items.map((i) => i[1]).sort((p, q) => p - q);
-  const realMax = sorted[sorted.length - 1] ?? 0;
-  const p99 = sorted[Math.min(sorted.length - 1, Math.floor(0.99 * sorted.length))] ?? 0;
-  const maxD = Math.max(group.budgetNs ? group.budgetNs * 1.6 : 0, Math.min(realMax, Math.max(group.budgetNs ? group.budgetNs * 4 : 0, p99 * 1.25)));
+  // Cut bars keep their real value in the tooltip. A caller can pass a shared scale (the regression gate does).
+  const realMax = group.items.reduce((m, i) => Math.max(m, i[1]), 0);
+  const maxD = scaleMax ?? budgetScale(data);
   const cut = (d: number) => d > maxD;
   const y = (d: number) => H - pad.b - (Math.min(d, maxD) / maxD) * (H - pad.t - pad.b);
   const x = (t: number) => ((t - data.start) / span) * W;
@@ -41,7 +52,7 @@ export function BudgetStrip({ traceId, data, height = 150, compact = false }: { 
 
   return (
     <figure style={{ margin: 0 }}>
-      <div style={{ position: 'relative' }}>
+      <div className="graticule" style={{ position: 'relative', borderRadius: 4 }}>
         {gaps.map(([a, b], i) => (
           <div key={i} className="hatch" aria-hidden style={{ position: 'absolute', top: 0, bottom: 18, left: `${(x(a) / W) * 100}%`, width: `max(1px, ${((b - a) / span) * 100}%)` }} />
         ))}
@@ -74,7 +85,7 @@ export function BudgetStrip({ traceId, data, height = 150, compact = false }: { 
           <line x1={0} x2={W} y1={H - pad.b} y2={H - pad.b} stroke="var(--line-strong)" vectorEffect="non-scaling-stroke" />
         </svg>
         {budgetY !== null && (
-          <span className="ledger" style={{ position: 'absolute', right: 6, top: budgetY - 18, fontSize: 11, color: 'var(--warn)', background: 'var(--surface-1)', padding: '0 4px' }}>
+          <span className="ledger" style={{ position: 'absolute', right: 6, top: budgetY - 18, fontSize: 11, color: 'var(--warn)', background: 'var(--bg)', padding: '0 4px' }}>
             budget {fmtNs(group.budgetNs!)}
           </span>
         )}
@@ -100,22 +111,22 @@ export function BudgetStrip({ traceId, data, height = 150, compact = false }: { 
           )}
         </span>
         <span className="ledger">
-          {realMax > maxD && <>bars above {fmtNs(maxD)} are cut (max {fmtNs(realMax)}) · </>}0 → {fmtNs(span)}
+          {realMax > maxD && <>bars above {fmtNs(maxD)} are cut (max {fmtNs(realMax)}) · </>}0 to {fmtNs(span)}
         </span>
       </figcaption>
       {!compact && (
         <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {misses.length === 0 ? (
-            <span className="badge b-ok"><span aria-hidden>✓</span>every instance within budget</span>
+            <span className="badge b-ok"><Glyph name="ok" size={11} />Every instance within budget</span>
           ) : (
             <>
               <span className="muted" style={{ fontSize: 12 }}>Worst misses:</span>
               {/* observed misses first (they can be explained), then unobserved ones; each group by duration */}
               {[...misses].sort((p, q) => Number(unobserved(p.it[0], p.it[1])) - Number(unobserved(q.it[0], q.it[1]))).slice(0, 5).map(({ i, it }) => (
                 <button key={i} className="btn" style={{ height: 28, fontSize: 12 }} onClick={() => explain(it[0], it[1])}>
-                  <span style={{ color: 'var(--crit)' }} aria-hidden>◆</span>
+                  <Glyph name="miss" size={10} color="var(--crit)" />
                   <span className="ledger">{fmtNs(it[1])}</span>
-                  <span className="muted">{unobserved(it[0], it[1]) ? 'unobserved →' : 'explain →'}</span>
+                  <span className="muted">{unobserved(it[0], it[1]) ? 'unobserved' : 'explain'}</span>
                 </button>
               ))}
             </>
