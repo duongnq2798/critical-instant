@@ -1,3 +1,9 @@
 packages:
   - "packages/*"
   - "apps/*"
+
+# Pinned below releases younger than a day: pnpm's minimumReleaseAge policy rejects them
+# (supply-chain guard). Remove once newer versions have aged.
+overrides:
+  baseline-browser-mapping: 2.11.40
+  source-map-js: 1.2.4
