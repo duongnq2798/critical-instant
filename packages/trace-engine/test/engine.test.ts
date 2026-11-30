@@ -62,15 +62,15 @@ test('unwraps 32-bit cycle counter wrap', () => {
   assert.ok(p.diagnostics.some((d) => d.code === 'timestamp-wrap'));
 });
 
-test('builds thread state intervals and spans from OBS probe events', () => {
+test('builds thread state intervals and spans from probe events', () => {
   const txt = [
     'TRACE_CYCLES_PER_SEC:: 1000000000',
     'TRACE_CPU_NUM:: 1',
     't:0x0000 CPU:00 THREAD  :THREADY pid:9 tid:1 prio:20',
     't:0x0064 CPU:00 THREAD  :THRUNNING pid:9 tid:1 prio:20',
-    't:0x00c8 CPU:00 USREVENT:EVENT:900 str:OBS|BUDGET|loop|1',
-    't:0x00c8 CPU:00 USREVENT:EVENT:900 str:OBS|B|loop',
-    't:0x0898 CPU:00 USREVENT:EVENT:900 str:OBS|E|loop',
+    't:0x00c8 CPU:00 USREVENT:EVENT:900 str:INST|BUDGET|loop|1',
+    't:0x00c8 CPU:00 USREVENT:EVENT:900 str:INST|B|loop',
+    't:0x0898 CPU:00 USREVENT:EVENT:900 str:INST|E|loop',
     't:0x0900 CPU:00 THREAD  :THRECEIVE pid:9 tid:1 prio:20',
   ].join('\n');
   const m = buildModel(parseTraceText(txt));

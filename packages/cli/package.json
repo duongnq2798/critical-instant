@@ -1,9 +1,9 @@
 {
-  "name": "@obsidian/cli",
+  "name": "@critical-instant/cli",
   "version": "0.1.0",
-  "description": "obsidian — analyze, report and regression-gate QNX kernel traces",
+  "description": "instant — analyze, report and regression-gate QNX kernel traces",
   "type": "module",
   "license": "Apache-2.0",
-  "bin": { "obsidian": "./src/main.ts" },
-  "dependencies": { "@obsidian/trace-engine": "workspace:*" }
+  "bin": { "instant": "./src/main.ts" },
+  "dependencies": { "@critical-instant/trace-engine": "workspace:*" }
 }

@@ -20,7 +20,7 @@ export function Home({ traces }: { traces: Async<TraceSummary[]> }) {
           Which thread broke your deadline?
         </h1>
         <p className="lead" style={{ fontSize: 17, marginTop: 16 }}>
-          OBSIDIAN reads QNX kernel traces and answers it with evidence: every timing budget miss, the exact window it happened in, and the threads that held the CPU instead.
+          Critical Instant reads QNX kernel traces and answers it with evidence: every timing budget miss, the exact window it happened in, and the threads that held the CPU instead.
           Deterministic analysis, no guessing. It runs on your machine and needs nothing from the cloud.
         </p>
         <div style={{ display: 'flex', gap: 10, marginTop: 22, flexWrap: 'wrap' }}>
@@ -37,7 +37,7 @@ export function Home({ traces }: { traces: Async<TraceSummary[]> }) {
       <section className="card" aria-labelledby="live-proof">
         <div className="card-head">
           <h2 id="live-proof">The budget line</h2>
-          <span className="badge b-synthetic" title="Simulated by OBSIDIAN — not captured on a QNX target">
+          <span className="badge b-synthetic" title="Simulated by Critical Instant — not captured on a QNX target">
             <span aria-hidden>◇</span>synthetic demo trace
           </span>
         </div>
@@ -62,10 +62,10 @@ export function Home({ traces }: { traces: Async<TraceSummary[]> }) {
 
       <section className="grid g-4" style={{ marginTop: 16 }} aria-label="How it works">
         {[
-          ['1 · Instrument', 'Add OBS_BEGIN / OBS_END probes (one header, TraceEvent user events) around the code with a deadline.'],
+          ['1 · Instrument', 'Add INSTANT_BEGIN / INSTANT_END probes (one header, TraceEvent user events) around the code with a deadline.'],
           ['2 · Capture', 'tracelogger + traceprinter on the QNX 8.0 target. Any existing trace works too.'],
           ['3 · Explain', 'Budgets, READY latency, IPC waits, interrupts and saturation — each finding cites trace windows.'],
-          ['4 · Gate', '`obsidian compare` fails CI when a change makes timing worse. Same engine in CLI, API and MCP.'],
+          ['4 · Gate', '`instant compare` fails CI when a change makes timing worse. Same engine in CLI, API and MCP.'],
         ].map(([t, d]) => (
           <div key={t} className="card kpi">
             <h3 className="ledger" style={{ fontSize: 12, color: 'var(--accent)' }}>{t}</h3>

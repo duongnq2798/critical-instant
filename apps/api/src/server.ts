@@ -9,7 +9,7 @@ import type { Analysis, TraceModel, Provenance } from '../../../packages/trace-e
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../../..');
-const MAX_UPLOAD = Number(process.env.OBSIDIAN_MAX_UPLOAD_MB ?? 256) * 1024 * 1024;
+const MAX_UPLOAD = Number(process.env.INSTANT_MAX_UPLOAD_MB ?? 256) * 1024 * 1024;
 
 export interface TraceRecord {
   id: string;
@@ -170,21 +170,21 @@ export interface AppOptions {
   dataDir?: string;
   token?: string;
   seed?: boolean;
-  /** Public demo mode: no uploads or deletes. Env: OBSIDIAN_READONLY=1 */
+  /** Public demo mode: no uploads or deletes. Env: INSTANT_READONLY=1 */
   readOnly?: boolean;
-  /** Requests per minute per client; 0 disables. Env: OBSIDIAN_RATE_LIMIT. Default 240 in read-only mode, else off. */
+  /** Requests per minute per client; 0 disables. Env: INSTANT_RATE_LIMIT. Default 240 in read-only mode, else off. */
   rateLimit?: number;
-  /** Use X-Forwarded-For for the client address (only behind your own proxy). Env: OBSIDIAN_TRUST_PROXY=1 */
+  /** Use X-Forwarded-For for the client address (only behind your own proxy). Env: INSTANT_TRUST_PROXY=1 */
   trustProxy?: boolean;
 }
 
 export function createApp(opts: AppOptions = {}) {
   const store = openStore(opts.dataDir ?? join(ROOT, '.data'));
   if (opts.seed !== false) seedSamples(store);
-  const token = opts.token ?? process.env.OBSIDIAN_API_TOKEN;
-  const readOnly = opts.readOnly ?? process.env.OBSIDIAN_READONLY === '1';
-  const trustProxy = opts.trustProxy ?? process.env.OBSIDIAN_TRUST_PROXY === '1';
-  const limit = rateLimiter(opts.rateLimit ?? (process.env.OBSIDIAN_RATE_LIMIT !== undefined ? Number(process.env.OBSIDIAN_RATE_LIMIT) : readOnly ? 240 : 0));
+  const token = opts.token ?? process.env.INSTANT_API_TOKEN;
+  const readOnly = opts.readOnly ?? process.env.INSTANT_READONLY === '1';
+  const trustProxy = opts.trustProxy ?? process.env.INSTANT_TRUST_PROXY === '1';
+  const limit = rateLimiter(opts.rateLimit ?? (process.env.INSTANT_RATE_LIMIT !== undefined ? Number(process.env.INSTANT_RATE_LIMIT) : readOnly ? 240 : 0));
 
   const authorized = (req: IncomingMessage) => {
     if (!token) return true;
@@ -218,7 +218,7 @@ export function createApp(opts: AppOptions = {}) {
       }
       if (p === '/api/health') return send(res, 200, { ok: true, version: '0.1.0', traces: store.records.size, auth: !!token, readOnly });
       if (!authorized(req)) throw new HttpError(401, 'unauthorized', 'Missing or invalid bearer token');
-      if (readOnly && req.method !== 'GET') throw new HttpError(403, 'read-only', 'This is a read-only public demo. Run OBSIDIAN locally to import your own traces.');
+      if (readOnly && req.method !== 'GET') throw new HttpError(403, 'read-only', 'This is a read-only public demo. Run Critical Instant locally to import your own traces.');
 
       if (p === '/api/traces' && req.method === 'GET') {
         const list = [...store.records.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(summary);
@@ -253,7 +253,7 @@ export function createApp(opts: AppOptions = {}) {
         }
         if (req.method !== 'GET') throw new HttpError(405, 'method', 'Method not allowed');
         if (!sub) return send(res, 200, { ...summary(rec), analysis: rec.analysis });
-        if (sub === 'report.md') return send(res, 200, renderMarkdownReport(rec.analysis, `OBSIDIAN report — ${rec.name}`), 'text/markdown');
+        if (sub === 'report.md') return send(res, 200, renderMarkdownReport(rec.analysis, `Critical Instant report — ${rec.name}`), 'text/markdown');
         if (sub === 'raw') return send(res, 200, readFileSync(join(store.dir, 'traces', `${rec.id}.txt`), 'utf8').slice(0, 2_000_000), 'text/plain');
         const model = getModel(store, rec.id);
         if (sub === 'timeline') {
@@ -293,12 +293,12 @@ export function createApp(opts: AppOptions = {}) {
 }
 
 export async function startServer(opts: { port?: number; host?: string; dataDir?: string } = {}) {
-  const { handler } = createApp({ dataDir: opts.dataDir ?? process.env.OBSIDIAN_DATA_DIR });
+  const { handler } = createApp({ dataDir: opts.dataDir ?? process.env.INSTANT_DATA_DIR });
   const port = opts.port ?? Number(process.env.PORT ?? 8787);
-  const host = opts.host ?? process.env.OBSIDIAN_HOST ?? '127.0.0.1';
+  const host = opts.host ?? process.env.INSTANT_HOST ?? '127.0.0.1';
   const server = createServer((req, res) => void handler(req, res));
   await new Promise<void>((r) => server.listen(port, host, r));
-  console.log(`OBSIDIAN API listening on http://${host}:${port}`);
+  console.log(`Critical Instant API listening on http://${host}:${port}`);
   return server;
 }
 

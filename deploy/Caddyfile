@@ -7,7 +7,7 @@ demo.example.com {
 	}
 	header Strict-Transport-Security "max-age=31536000"
 	log {
-		output file /var/log/caddy/obsidian.log
+		output file /var/log/caddy/instant.log
 		format console
 	}
 }

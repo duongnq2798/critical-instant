@@ -1,4 +1,4 @@
-# Build the OBSIDIAN on-target components with the QNX SDP 8.0 toolchain.
+# Build the Critical Instant on-target components with the QNX SDP 8.0 toolchain.
 #
 #   source ~/qnx800/qnxsdp-env.sh          # sets QNX_HOST / QNX_TARGET
 #   make ARCH=x86_64                         # QEMU x86_64 target
@@ -9,10 +9,10 @@ CC   := qcc -Vgcc_nto$(ARCH)
 CFLAGS ?= -O2 -Wall -Wextra -std=gnu11 -Iinclude
 OUT  := build/$(ARCH)
 
-all: $(OUT)/obsidian-demo
+all: $(OUT)/instant-demo
 
-$(OUT)/obsidian-demo: src/obsidian_demo.c include/obsidian_probe.h | $(OUT)
-	$(CC) $(CFLAGS) -o $@ src/obsidian_demo.c
+$(OUT)/instant-demo: src/instant_demo.c include/instant_probe.h | $(OUT)
+	$(CC) $(CFLAGS) -o $@ src/instant_demo.c
 
 $(OUT):
 	mkdir -p $@

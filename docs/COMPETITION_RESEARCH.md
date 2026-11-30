@@ -14,7 +14,7 @@ Source of truth: the official rules at <https://qnx.devpost.com/rules>, read in 
 
 A working project that runs on or targets QNX 8.0, either:
 - software that runs on QNX 8.0 (any supported hardware, including QEMU), **or**
-- **a host-based tool on Windows, macOS or Linux that builds, tests, analyzes or otherwise supports software targeting QNX 8.0.** ← OBSIDIAN
+- **a host-based tool on Windows, macOS or Linux that builds, tests, analyzes or otherwise supports software targeting QNX 8.0.** ← Critical Instant
 
 Requirements that shape our work:
 - Public GitHub/GitLab/Bitbucket repo with an open-source licence visible in the About section.

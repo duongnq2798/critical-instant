@@ -1,5 +1,5 @@
 /**
- * Core data model for OBSIDIAN.
+ * Core data model for Critical Instant.
  *
  * The input is the text emitted by QNX `traceprinter` (default -p format
  * "t:0x%08c CPU:%02C %-16Z:%-18z" followed by per-class parameters).

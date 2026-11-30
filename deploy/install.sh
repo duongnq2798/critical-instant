@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the OBSIDIAN read-only demo on a fresh Ubuntu 24.04 VPS.
+# Install the Critical Instant read-only demo on a fresh Ubuntu 24.04 VPS.
 # Run on the VPS from a clone of the repository:
 #   sudo ./deploy/install.sh demo.yourdomain.com
 # Uses only Ubuntu's own packages (docker.io, caddy). Idempotent: re-run to update.
@@ -23,15 +23,15 @@ ufw allow 443/tcp >/dev/null
 ufw --force enable >/dev/null
 
 echo "[3/5] build image"
-docker build -q -t qnx-obsidian .
+docker build -q -t critical-instant .
 
 echo "[4/5] (re)start container on 127.0.0.1:8787"
-docker rm -f obsidian >/dev/null 2>&1 || true
-docker run -d --name obsidian --restart unless-stopped \
-  -p 127.0.0.1:8787:8787 -v obsidian-data:/data \
+docker rm -f instant >/dev/null 2>&1 || true
+docker run -d --name instant --restart unless-stopped \
+  -p 127.0.0.1:8787:8787 -v instant-data:/data \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   --memory 768m --pids-limit 256 \
-  qnx-obsidian >/dev/null
+  critical-instant >/dev/null
 
 echo "[5/5] caddy for https://${DOMAIN}"
 mkdir -p /var/log/caddy

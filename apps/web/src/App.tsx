@@ -44,7 +44,7 @@ export function App() {
   }, [traceId]);
 
   useEffect(() => {
-    document.title = current ? `${current.name} · OBSIDIAN` : 'QNX OBSIDIAN';
+    document.title = current ? `${current.name} · Critical Instant` : 'Critical Instant';
   }, [current]);
 
   const link = (to: string, label: string, active: boolean, kbd?: string) => (
@@ -61,7 +61,7 @@ export function App() {
         <a href="#/" className="brand" style={{ color: 'inherit', textDecoration: 'none' }}>
           <Mark />
           <span>
-            <span className="brand-name">OBSIDIAN</span>
+            <span className="brand-name">Critical Instant</span>
             <span className="brand-sub" style={{ display: 'block' }}>QNX trace intelligence</span>
           </span>
         </a>
@@ -102,7 +102,7 @@ export function App() {
                 <ProvBadge p={current.provenance} />
                 <span>
                   {current.provenance === 'synthetic'
-                    ? 'Simulated by OBSIDIAN — not captured on a QNX target.'
+                    ? 'Simulated by Critical Instant — not captured on a QNX target.'
                     : 'traceprinter output from a QNX 8.0 target.'}
                 </span>
                 <a href="#/capture">capture a real trace →</a>

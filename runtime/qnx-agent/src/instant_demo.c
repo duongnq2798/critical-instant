@@ -1,6 +1,6 @@
 /*
- * obsidian-demo — a small real-time workload for QNX 8.0 that exercises the
- * behaviours OBSIDIAN analyses, so a real kernel trace can be captured on QEMU
+ * instant-demo — a small real-time workload for QNX 8.0 that exercises the
+ * behaviours Critical Instant analyses, so a real kernel trace can be captured on QEMU
  * or a Raspberry Pi and compared against a known-good baseline.
  *
  *   control  : periodic loop (default 1 kHz, prio 50) with a 400 us budget,
@@ -9,15 +9,15 @@
  *   load     : optional CPU hog(s) at a chosen priority (the "regression")
  *
  * Usage:
- *   obsidian-demo [-p period_us] [-d seconds] [-w sensor_work_us]
+ *   instant-demo [-p period_us] [-d seconds] [-w sensor_work_us]
  *                 [-L load_prio] [-n load_threads] [-b load_burst_us] [-i load_interval_us]
  *
- *   Baseline:    obsidian-demo -d 5
- *   Regression:  obsidian-demo -d 5 -L 55 -n 2 -b 700 -i 15000 -w 90
+ *   Baseline:    instant-demo -d 5
+ *   Regression:  instant-demo -d 5 -L 55 -n 2 -b 700 -i 15000 -w 90
  *
  * APIs used (QNX SDP 8.0): ChannelCreate, ConnectAttach, MsgSend, MsgReceive,
  * MsgReply, clock_nanosleep(TIMER_ABSTIME), pthread_attr_setschedparam,
- * TraceEvent(_NTO_TRACE_INSERTUSRSTREVENT) via obsidian_probe.h.
+ * TraceEvent(_NTO_TRACE_INSERTUSRSTREVENT) via instant_probe.h.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -31,7 +31,7 @@
 #include <unistd.h>
 #include <sys/neutrino.h>
 
-#include "obsidian_probe.h"
+#include "instant_probe.h"
 
 typedef struct {
     uint16_t type;
@@ -100,7 +100,7 @@ static void *control_loop(void *arg) {
         perror("ConnectAttach");
         return NULL;
     }
-    OBS_BUDGET("control_cycle", 400);
+    INSTANT_BUDGET("control_cycle", 400);
     struct timespec next;
     clock_gettime(CLOCK_MONOTONIC, &next);
     uint64_t cycles = 0, overruns = 0, worst_ns = 0;
@@ -111,12 +111,12 @@ static void *control_loop(void *arg) {
         add_ns(&next, (uint64_t)g_period_us * 1000ull);
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
         uint64_t t0 = now_ns();
-        OBS_BEGIN("control_cycle");
+        INSTANT_BEGIN("control_cycle");
         spin_us(120);
         req.seq++;
         if (MsgSend(coid, &req, sizeof req, &rep, sizeof rep) == -1) perror("MsgSend");
         spin_us(80);
-        OBS_END("control_cycle");
+        INSTANT_END("control_cycle");
         uint64_t d = now_ns() - t0;
         if (d > worst_ns) worst_ns = d;
         if (d > budget_ns) overruns++;
@@ -134,9 +134,9 @@ static void *load_thread(void *arg) {
     add_ns(&next, 7000000ull + idx * 3000ull);
     while (!atomic_load(&g_stop)) {
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
-        OBS_BEGIN("load_burst");
+        INSTANT_BEGIN("load_burst");
         spin_us(g_load_burst_us);
-        OBS_END("load_burst");
+        INSTANT_END("load_burst");
         add_ns(&next, (uint64_t)g_load_interval_us * 1000ull);
     }
     return NULL;
@@ -193,7 +193,7 @@ int main(int argc, char **argv) {
         snprintf(name, sizeof name, "load%d", i + 1);
         if (spawn(&load[i], load_prio, load_thread, (void *)(uintptr_t)i, name) != 0) return 1;
     }
-    printf("obsidian-demo: period=%uus sensor_work=%uus load=%d x prio %d (burst %uus / %uus) for %us\n", g_period_us, g_sensor_work_us, load_threads, load_prio, g_load_burst_us, g_load_interval_us, g_duration_s);
+    printf("instant-demo: period=%uus sensor_work=%uus load=%d x prio %d (burst %uus / %uus) for %us\n", g_period_us, g_sensor_work_us, load_threads, load_prio, g_load_burst_us, g_load_interval_us, g_duration_s);
 
     sleep(g_duration_s);
     atomic_store(&g_stop, 1);

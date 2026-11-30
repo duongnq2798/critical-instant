@@ -3,7 +3,7 @@ import type { SpanInstances } from '../api.ts';
 import { fmtNs, go } from '../lib.tsx';
 
 /**
- * The budget line — OBSIDIAN's core picture. Every probe span instance is a bar whose
+ * The budget line — Critical Instant's core picture. Every probe span instance is a bar whose
  * height is its measured duration; the amber line is the declared budget. Bars that
  * cross it are misses, drawn red, and each miss opens the exact timeline window
  * ("Explain this miss"). Computed entirely from trace data.

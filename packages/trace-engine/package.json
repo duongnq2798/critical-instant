@@ -1,5 +1,5 @@
 {
-  "name": "@obsidian/trace-engine",
+  "name": "@critical-instant/trace-engine",
   "version": "0.1.0",
   "description": "Parse and analyze QNX traceprinter output: scheduling latency, timing budgets, IPC blocking, regressions.",
   "type": "module",

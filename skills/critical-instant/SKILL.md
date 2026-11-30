@@ -1,9 +1,9 @@
 ---
-name: obsidian
-description: Analyze QNX 8.0 kernel traces (traceprinter text) with QNX OBSIDIAN — explain timing-budget misses, scheduling latency, message-passing waits and interrupts, and run timing regression checks. Use when the user has a QNX trace, asks why a real-time thread missed a deadline, or wants a timing gate in CI.
+name: instant
+description: Analyze QNX 8.0 kernel traces (traceprinter text) with Critical Instant — explain timing-budget misses, scheduling latency, message-passing waits and interrupts, and run timing regression checks. Use when the user has a QNX trace, asks why a real-time thread missed a deadline, or wants a timing gate in CI.
 ---
 
-# QNX OBSIDIAN
+# Critical Instant
 
 Deterministic analysis of QNX kernel traces. Every conclusion must come from tool output; never invent telemetry, timestamps, thread ids or priorities.
 
@@ -14,7 +14,7 @@ Deterministic analysis of QNX kernel traces. Every conclusion must come from too
 
 ## Tools (pick the first that is available)
 
-1. **MCP** (`obsidian` server): `analyze_trace`, `get_finding`, `who_ran`, `thread_states`, `compare_traces`, `trace_report`. All read-only.
+1. **MCP** (`instant` server): `analyze_trace`, `get_finding`, `who_ran`, `thread_states`, `compare_traces`, `trace_report`. All read-only.
 2. **CLI** from the repo root:
    - `node packages/cli/src/main.ts analyze <trace.txt> [--json]`
    - `node packages/cli/src/main.ts compare <baseline> <candidate> [--json]` (exit 1 = regression)

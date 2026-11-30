@@ -17,7 +17,7 @@ importers:
 
   apps/api:
     dependencies:
-      '@obsidian/trace-engine':
+      '@critical-instant/trace-engine':
         specifier: workspace:*
         version: link:../../packages/trace-engine
 
@@ -48,13 +48,13 @@ importers:
 
   packages/cli:
     dependencies:
-      '@obsidian/trace-engine':
+      '@critical-instant/trace-engine':
         specifier: workspace:*
         version: link:../trace-engine
 
   packages/mcp:
     dependencies:
-      '@obsidian/trace-engine':
+      '@critical-instant/trace-engine':
         specifier: workspace:*
         version: link:../trace-engine
 

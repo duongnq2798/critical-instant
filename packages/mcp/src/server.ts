@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * OBSIDIAN MCP server (stdio, JSON-RPC 2.0, newline-delimited).
+ * Critical Instant MCP server (stdio, JSON-RPC 2.0, newline-delimited).
  *
  * Read-only tools that let an AI assistant analyze QNX traceprinter output with the
  * same deterministic engine as the CLI. Files are only read from directories listed
- * in OBSIDIAN_MCP_ROOTS (path-delimited), default: the current working directory.
+ * in INSTANT_MCP_ROOTS (path-delimited), default: the current working directory.
  * No tool writes files, runs commands, or contacts the network.
  */
 import { readFileSync, realpathSync, statSync } from 'node:fs';
@@ -12,14 +12,14 @@ import { delimiter, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { analyzeTrace, compareAnalyses, fmtNs, parseTraceText, renderMarkdownReport, threadLabel, whoRan } from '../../trace-engine/src/index.ts';
 
-const ROOTS = (process.env.OBSIDIAN_MCP_ROOTS ?? process.cwd()).split(delimiter).filter(Boolean).map((r) => realpathSync(resolve(r)));
+const ROOTS = (process.env.INSTANT_MCP_ROOTS ?? process.cwd()).split(delimiter).filter(Boolean).map((r) => realpathSync(resolve(r)));
 const MAX = 256 * 1024 * 1024;
 const cache = new Map<string, { mtime: number; result: ReturnType<typeof analyzeTrace> }>();
 
 function safePath(p: unknown): string {
   if (typeof p !== 'string' || !p) throw new Error('path is required');
   const abs = realpathSync(resolve(p));
-  if (!ROOTS.some((r) => abs === r || abs.startsWith(r + sep))) throw new Error(`path is outside the allowed roots (${ROOTS.join(', ')}). Set OBSIDIAN_MCP_ROOTS to allow it.`);
+  if (!ROOTS.some((r) => abs === r || abs.startsWith(r + sep))) throw new Error(`path is outside the allowed roots (${ROOTS.join(', ')}). Set INSTANT_MCP_ROOTS to allow it.`);
   return abs;
 }
 
@@ -147,8 +147,8 @@ rl.on('line', (line) => {
         return reply(id, {
           protocolVersion: (params?.protocolVersion as string) ?? '2025-06-18',
           capabilities: { tools: {} },
-          serverInfo: { name: 'obsidian', version: '0.1.0' },
-          instructions: 'QNX OBSIDIAN: deterministic analysis of QNX kernel traces (traceprinter text). Start with analyze_trace, drill into findings with get_finding and who_ran. Always cite evidence windows; never infer telemetry the tools did not return. Synthetic traces are simulations.',
+          serverInfo: { name: 'critical-instant', version: '0.1.0' },
+          instructions: 'Critical Instant: deterministic analysis of QNX kernel traces (traceprinter text). Start with analyze_trace, drill into findings with get_finding and who_ran. Always cite evidence windows; never infer telemetry the tools did not return. Synthetic traces are simulations.',
         });
       case 'ping':
         return reply(id, {});

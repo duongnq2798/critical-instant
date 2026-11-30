@@ -1,6 +1,6 @@
-# QNX OBSIDIAN — public read-only demo image.
-# Build:  docker build -t qnx-obsidian .
-# Run:    docker run -d -p 127.0.0.1:8787:8787 -v obsidian-data:/data qnx-obsidian
+# Critical Instant — public read-only demo image.
+# Build:  docker build -t critical-instant .
+# Run:    docker run -d -p 127.0.0.1:8787:8787 -v instant-data:/data critical-instant
 FROM node:24.11.1-bookworm-slim AS build
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@10.10.0 --activate
@@ -17,11 +17,11 @@ RUN pnpm build:web
 FROM node:24.11.1-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production \
-    OBSIDIAN_HOST=0.0.0.0 \
+    INSTANT_HOST=0.0.0.0 \
     PORT=8787 \
-    OBSIDIAN_READONLY=1 \
-    OBSIDIAN_TRUST_PROXY=1 \
-    OBSIDIAN_DATA_DIR=/data
+    INSTANT_READONLY=1 \
+    INSTANT_TRUST_PROXY=1 \
+    INSTANT_DATA_DIR=/data
 # Runtime needs no npm packages: the API and engine use only Node built-ins.
 COPY --from=build /app/packages/trace-engine/src packages/trace-engine/src
 COPY --from=build /app/apps/api/src apps/api/src

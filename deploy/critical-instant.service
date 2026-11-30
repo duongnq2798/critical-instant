@@ -1,16 +1,16 @@
 # Alternative to Docker: run directly with Node 24 under systemd.
-# Install: copy the repo to /opt/qnx-obsidian, run `pnpm install && pnpm build:web`, then
-#   sudo cp deploy/obsidian.service /etc/systemd/system/ && sudo systemctl enable --now obsidian
+# Install: copy the repo to /opt/critical-instant, run `pnpm install && pnpm build:web`, then
+#   sudo cp deploy/critical-instant.service /etc/systemd/system/ && sudo systemctl enable --now critical-instant
 [Unit]
-Description=QNX OBSIDIAN read-only demo
+Description=Critical Instant read-only demo
 After=network-online.target
 
 [Service]
-WorkingDirectory=/opt/qnx-obsidian
+WorkingDirectory=/opt/critical-instant
 ExecStart=/usr/bin/node apps/api/src/server.ts
-Environment=NODE_ENV=production OBSIDIAN_HOST=127.0.0.1 PORT=8787 OBSIDIAN_READONLY=1 OBSIDIAN_TRUST_PROXY=1 OBSIDIAN_DATA_DIR=/var/lib/obsidian
+Environment=NODE_ENV=production INSTANT_HOST=127.0.0.1 PORT=8787 INSTANT_READONLY=1 INSTANT_TRUST_PROXY=1 INSTANT_DATA_DIR=/var/lib/instant
 DynamicUser=yes
-StateDirectory=obsidian
+StateDirectory=instant
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

@@ -41,9 +41,9 @@ export function Library({ traces, reload, readOnly }: { traces: Async<TraceSumma
         <div className="empty" style={{ marginBottom: 16, textAlign: 'left' }}>
           <h2>Read-only public demo</h2>
           <p className="ink2" style={{ margin: '6px 0 0', maxWidth: '72ch' }}>
-            Importing is turned off on this hosted copy, so no one's traces are stored here. To analyze your own QNX traces, run OBSIDIAN locally:
+            Importing is turned off on this hosted copy, so no one's traces are stored here. To analyze your own QNX traces, run Critical Instant locally:
           </p>
-          <div className="code" style={{ marginTop: 10 }}>{`git clone <repo> && cd qnx-obsidian && pnpm install
+          <div className="code" style={{ marginTop: 10 }}>{`git clone <repo> && cd critical-instant && pnpm install
 pnpm build:web && pnpm api     # http://127.0.0.1:8787`}</div>
         </div>
       ) : (

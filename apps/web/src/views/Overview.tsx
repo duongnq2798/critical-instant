@@ -27,7 +27,7 @@ export function Overview({ id }: { id: string }) {
     const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
     const el = document.createElement('a');
     el.href = url;
-    el.download = `obsidian-report-${id}.md`;
+    el.download = `instant-report-${id}.md`;
     el.click();
     URL.revokeObjectURL(url);
   };
@@ -56,7 +56,7 @@ export function Overview({ id }: { id: string }) {
           <div className="kpi-value" style={{ color: budgeted && budgeted.stats.max > (budgeted.budgetNs ?? Infinity) ? 'var(--crit)' : 'var(--ink)' }}>
             {budgeted ? fmtNs(budgeted.stats.max) : '—'}
           </div>
-          <div className="kpi-sub">{budgeted ? `p99 ${fmtNs(budgeted.stats.p99)} · budget ${fmtNs(budgeted.budgetNs!)}` : 'no OBS probe spans in this trace'}</div>
+          <div className="kpi-sub">{budgeted ? `p99 ${fmtNs(budgeted.stats.p99)} · budget ${fmtNs(budgeted.budgetNs!)}` : 'no probe spans in this trace'}</div>
         </div>
         <div className="card kpi">
           <div className="kpi-label">Budget misses</div>
@@ -97,7 +97,7 @@ export function Overview({ id }: { id: string }) {
             <div className="card-body">
               {spans.status === 'ready' && spans.data.groups.length > 0 && <BudgetStrip traceId={id} data={spans.data} height={120} />}
               {spans.status === 'ready' && spans.data.groups.length === 0 && (
-                <Empty title="No probe spans">Wrap a deadline-bound code path with OBS_BEGIN / OBS_END from obsidian_probe.h to get a budget line.</Empty>
+                <Empty title="No probe spans">Wrap a deadline-bound code path with INSTANT_BEGIN / INSTANT_END from instant_probe.h to get a budget line.</Empty>
               )}
               {spans.status === 'error' && <ErrorBox error={spans.error} />}
             </div>

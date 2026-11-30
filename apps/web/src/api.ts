@@ -1,4 +1,4 @@
-// Typed client for the OBSIDIAN API. Types mirror packages/trace-engine/src/types.ts.
+// Typed client for the Critical Instant API. Types mirror packages/trace-engine/src/types.ts.
 export type Provenance = 'synthetic' | 'imported' | 'live';
 export type Severity = 'critical' | 'warning' | 'info';
 
@@ -51,7 +51,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(path, init);
   } catch {
-    throw new ApiError(0, 'offline', 'Cannot reach the OBSIDIAN API. Start it with `pnpm api` (or `obsidian serve`).');
+    throw new ApiError(0, 'offline', 'Cannot reach the Critical Instant API. Start it with `pnpm api` (or `instant serve`).');
   }
   if (!res.ok) {
     let code = 'http-' + res.status;

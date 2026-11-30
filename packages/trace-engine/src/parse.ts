@@ -156,7 +156,7 @@ export function parseTraceText(input: string, opts: ParseOptions = {}): ParsedTr
   const ncpu = Number(header.fields['TRACE_CPU_NUM']);
   header.cpuCount = Number.isFinite(ncpu) && ncpu > 0 ? ncpu : null;
   header.sysname = header.fields['TRACE_SYSNAME'] ?? null;
-  const p = header.fields['OBSIDIAN_PROVENANCE'];
+  const p = header.fields['INSTANT_PROVENANCE'];
   if (p && !opts.provenance && (p === 'synthetic' || p === 'imported' || p === 'live')) provenance = p;
 
   let cyclesPerSec = opts.cyclesPerSec ?? header.cyclesPerSec;

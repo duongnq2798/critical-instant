@@ -1,11 +1,11 @@
-# QNX OBSIDIAN
+# Critical Instant
 
 **Which thread broke your deadline?**
 
-OBSIDIAN turns QNX 8.0 kernel traces into answers. Wrap a deadline-bound code path in two probe macros, capture with the stock `tracelogger`, and OBSIDIAN tells you every time the budget was missed, the exact window it happened in, and which threads held the CPUs instead — with evidence you can click through, not a guess.
+Critical Instant turns QNX 8.0 kernel traces into answers. Wrap a deadline-bound code path in two probe macros, capture with the stock `tracelogger`, and Critical Instant tells you every time the budget was missed, the exact window it happened in, and which threads held the CPUs instead — with evidence you can click through, not a guess.
 
 ```
-$ obsidian analyze regression.txt
+$ instant analyze regression.txt
 ■ CRITICAL "control_cycle" exceeded its 400.0 µs budget 19× (4.8%)
   Worst instance took 1.26 ms (3.14× budget) on motor_ctrl [4101:1]. The thread was READY
   (runnable but not on a CPU) for 908.0 µs of that instance — CPU contention, not slow code.
@@ -14,28 +14,34 @@ $ obsidian analyze regression.txt
   ↳ ran during window: camera_pipeline [4106:1] prio 55 = 936.0 µs on CPU 1
   → Check priorities: is anything at or above prio 50 sharing these CPUs?
 
-$ obsidian compare baseline.txt regression.txt ; echo $?
-OBSIDIAN regression check FAIL
+$ instant compare baseline.txt regression.txt ; echo $?
+Critical Instant regression check FAIL
   ▲ span control_cycle p99: 294.0 µs → 1.12 ms (3.82×)
   ▲ motor_ctrl #1 ready latency max: 3.0 µs → 937.0 µs
 1
 ```
 
-> The output above comes from the bundled **synthetic** demo traces. They are produced by OBSIDIAN's scheduler simulator, not captured on a QNX target, and every screen and report labels them that way. See [Capturing a real trace](#capture-a-real-trace-on-qnx-80).
+> The output above comes from the bundled **synthetic** demo traces. They are produced by Critical Instant's scheduler simulator, not captured on a QNX target, and every screen and report labels them that way. See [Capturing a real trace](#capture-a-real-trace-on-qnx-80).
+
+## Why the name
+
+In real-time scheduling theory, the **critical instant** (Liu & Layland, 1973) is the moment a task is released at the same time as every higher-priority task. That is when its response time is at its worst. If a task meets its deadline at its critical instant, it meets it always.
+
+That is the moment this tool looks for. In the demo regression, two priority-55 camera workers wake in phase with the priority-50 control loop. Each deadline miss happens at one of those instants, and Critical Instant shows you which one.
 
 ## Why this matters
 
 Real-time systems on QNX — motor control, ADAS, robotics, medical devices — fail in time, not in logic. When a 1 kHz loop misses its deadline, the cause is almost never in the loop: a higher-priority thread, an interrupt burst, a slow message-passing server. QNX already records all of this in its kernel trace (THREAD state changes, IPC, interrupts, kernel calls). The hard part is reading tens of thousands of events to connect a symptom to its cause, and noticing when a commit made timing worse.
 
-OBSIDIAN does that reading deterministically:
+Critical Instant does that reading deterministically:
 
-| Question | How OBSIDIAN answers it |
+| Question | How Critical Instant answers it |
 |---|---|
-| Did my code meet its budget? | `OBS_BEGIN/END` probes emit user events through `TraceEvent()`; every instance is measured against its declared budget. |
+| Did my code meet its budget? | `INSTANT_BEGIN/END` probes emit user events through `TraceEvent()`; every instance is measured against its declared budget. |
 | Why did this run miss? | For the worst instance it measures how long the thread was READY vs SEND/REPLY-blocked vs RUNNING, then lists who ran on which CPU during that window. |
 | Is anything waiting too long for a CPU? | READY→RUNNING scheduling latency per thread (p50/p99/max), severity scaled by priority rank. |
 | Where does message passing hurt? | SEND/REPLY-blocked time per client, with the likely server. |
-| Did this change make timing worse? | `obsidian compare` matches threads across boots and fails CI on regressions. |
+| Did this change make timing worse? | `instant compare` matches threads across boots and fails CI on regressions. |
 
 ## What's in the box
 
@@ -46,7 +52,7 @@ OBSIDIAN does that reading deterministically:
 | Web workspace — diagnostics, budget line, timeline explorer, threads, regression gate, library | [`apps/web`](apps/web) | ✅ |
 | HTTP API (local, optional bearer token) | [`apps/api`](apps/api) | ✅ tested |
 | MCP server — read-only tools for AI assistants | [`packages/mcp`](packages/mcp) | ✅ tested |
-| Claude Code skill | [`skills/obsidian`](skills/obsidian/SKILL.md) | ✅ |
+| Claude Code skill | [`skills/critical-instant`](skills/critical-instant/SKILL.md) | ✅ |
 | On-target probe header + demo workload (C, QNX 8.0) | [`runtime/qnx-agent`](runtime/qnx-agent) | ⚠️ written against SDP 8.0 docs; not yet compiled with `qcc` — see [status](docs/IMPLEMENTATION_STATUS.md) |
 
 ## Quick start (host: Windows, macOS or Linux)
@@ -64,9 +70,9 @@ pnpm build:web && pnpm api        # open http://127.0.0.1:8787
 ## Capture a real trace on QNX 8.0
 
 ```c
-#include "obsidian_probe.h"            // TraceEvent(_NTO_TRACE_INSERTUSRSTREVENT, ...)
-OBS_BUDGET("control_cycle", 400);      // µs
-OBS_BEGIN("control_cycle"); do_control(); OBS_END("control_cycle");
+#include "instant_probe.h"            // TraceEvent(_NTO_TRACE_INSERTUSRSTREVENT, ...)
+INSTANT_BUDGET("control_cycle", 400);      // µs
+INSTANT_BEGIN("control_cycle"); do_control(); INSTANT_END("control_cycle");
 ```
 
 ```sh
@@ -74,7 +80,7 @@ OBS_BEGIN("control_cycle"); do_control(); OBS_END("control_cycle");
 tracelogger -s 4 -w -f /tmp/run.kev
 traceprinter -f /tmp/run.kev -o /tmp/run.txt
 # on the host
-obsidian analyze run.txt
+instant analyze run.txt
 ```
 
 Full walkthrough including the demo workload (`ChannelCreate`/`MsgSend`/`MsgReceive`/`MsgReply`, prio-55 load injection): [docs/guides/CAPTURE.md](docs/guides/CAPTURE.md).

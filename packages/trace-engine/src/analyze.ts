@@ -173,10 +173,10 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
         ...inter.ev,
       ],
       confidence: 0.95,
-      confidenceRationale: 'Span begin/end come from explicit OBS probe events on the same thread; durations are exact to the trace clock.',
+      confidenceRationale: 'Span begin/end come from explicit probe events on the same thread; durations are exact to the trace clock.',
       nextSteps: [
         readyInWorst > ipcInWorst ? `Check priorities: is anything at or above prio ${t?.prio ?? '?'} sharing these CPUs? Consider runmask/affinity or adjusting the co-runner priority.` : 'Profile the code path between the probe markers.',
-        'Re-run with `obsidian compare` against a known-good baseline to confirm when this appeared.',
+        'Re-run with `instant compare` against a known-good baseline to confirm when this appeared.',
       ],
       metrics: { budgetNs: sm.budgetNs, violations: sm.violations, worstNs: w.duration, p99Ns: sm.stats.p99, readyInWorstNs: readyInWorst },
     });
@@ -311,7 +311,7 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
       subjects: [sm.thread],
       evidence: [],
       confidence: 0.8,
-      confidenceRationale: 'Measured between consecutive OBS begin markers; includes wake-up latency.',
+      confidenceRationale: 'Measured between consecutive probe begin markers; includes wake-up latency.',
       nextSteps: ['Correlate jitter peaks with interrupt bursts and scheduling latency in the timeline.'],
       metrics: { jitterMaxNs: sm.periodJitter.max, jitterP99Ns: sm.periodJitter.p99 },
     });

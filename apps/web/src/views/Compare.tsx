@@ -15,7 +15,7 @@ export function Compare({ traces, q }: { traces: TraceSummary[]; q: URLSearchPar
       <div className="page-head">
         <div>
           <h1>Regression gate</h1>
-          <p className="lead">Compare a candidate trace against a known-good baseline. Threads are matched by process and thread id, so different PIDs across boots still line up. The same check runs in CI with <span className="ledger">obsidian compare</span>.</p>
+          <p className="lead">Compare a candidate trace against a known-good baseline. Threads are matched by process and thread id, so different PIDs across boots still line up. The same check runs in CI with <span className="ledger">instant compare</span>.</p>
         </div>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
@@ -96,7 +96,7 @@ export function Compare({ traces, q }: { traces: TraceSummary[]; q: URLSearchPar
                 <section className="card" aria-labelledby="ci-h">
                   <div className="card-head"><h2 id="ci-h">Run it in CI</h2></div>
                   <div className="card-body">
-                    <div className="code">{`obsidian compare baseline.txt candidate.txt \\
+                    <div className="code">{`instant compare baseline.txt candidate.txt \\
   --tolerance 0.2 -o timing-gate.md
 # exit code 1 on regression`}</div>
                   </div>

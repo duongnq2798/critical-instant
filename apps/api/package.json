@@ -1,8 +1,8 @@
 {
-  "name": "@obsidian/api",
+  "name": "@critical-instant/api",
   "version": "0.1.0",
   "type": "module",
   "license": "Apache-2.0",
   "scripts": { "start": "node src/server.ts" },
-  "dependencies": { "@obsidian/trace-engine": "workspace:*" }
+  "dependencies": { "@critical-instant/trace-engine": "workspace:*" }
 }

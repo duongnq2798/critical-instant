@@ -7,7 +7,7 @@ import { resolve, dirname } from 'node:path';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 function session() {
-  const p = spawn(process.execPath, [resolve(ROOT, 'packages/mcp/src/server.ts')], { cwd: ROOT, env: { ...process.env, OBSIDIAN_MCP_ROOTS: resolve(ROOT, 'examples') } });
+  const p = spawn(process.execPath, [resolve(ROOT, 'packages/mcp/src/server.ts')], { cwd: ROOT, env: { ...process.env, INSTANT_MCP_ROOTS: resolve(ROOT, 'examples') } });
   let buf = '';
   const waiters = new Map<number, (v: any) => void>();
   p.stdout.on('data', (d) => {
@@ -29,7 +29,7 @@ test('MCP handshake, tools, and sandboxed file access', async () => {
   const s = session();
   try {
     const init = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
-    assert.equal(init.result.serverInfo.name, 'obsidian');
+    assert.equal(init.result.serverInfo.name, 'critical-instant');
     const tools = await s.rpc('tools/list');
     assert.ok(tools.result.tools.some((t: any) => t.name === 'who_ran'));
     const a = await s.rpc('tools/call', { name: 'analyze_trace', arguments: { path: 'examples/traces/synthetic-regression.txt' } });

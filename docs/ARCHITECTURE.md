@@ -2,9 +2,9 @@
 
 ```
 runtime/qnx-agent (C, on target)        packages/trace-engine (TypeScript, host)
-  obsidian_probe.h  ─ OBS|B/E/BUDGET ─┐    parse.ts     traceprinter text → RawEvent[]
-  obsidian-demo     ─ MsgSend/Receive ─┤    model.ts     → per-thread state intervals, per-CPU run slices,
-  obsidian-capture.sh (tracelogger,    │                   probe spans, interrupts, kernel calls
+  instant_probe.h  ─ INST|B/E/BUDGET ─┐    parse.ts     traceprinter text → RawEvent[]
+  instant-demo     ─ MsgSend/Receive ─┤    model.ts     → per-thread state intervals, per-CPU run slices,
+  instant-capture.sh (tracelogger,    │                   probe spans, interrupts, kernel calls
                        traceprinter)   │    analyze.ts   → metrics + evidence-carrying findings (8 rules)
                                        │    compare.ts   → baseline vs candidate deltas, pass/fail
                run.txt ───────────────►┘    report.ts    → Markdown evidence report
@@ -13,7 +13,7 @@ runtime/qnx-agent (C, on target)        packages/trace-engine (TypeScript, host)
                                                  │
             ┌──────────────────┬─────────────────┼──────────────────┐
             ▼                  ▼                 ▼                  ▼
-     packages/cli        apps/api (http)   packages/mcp (stdio)   skills/obsidian
+     packages/cli        apps/api (http)   packages/mcp (stdio)   skills/critical-instant
      analyze/compare     /api/traces…      read-only tools        Claude Code workflow
                               │
                               ▼
@@ -26,7 +26,7 @@ runtime/qnx-agent (C, on target)        packages/trace-engine (TypeScript, host)
 - **Deterministic first.** Every finding is computed from events with explicit thresholds, carries evidence windows (ns from trace start) and a confidence with its rationale. No LLM is needed for any finding.
 - **Provenance is data.** `synthetic | imported | live` travels from the file header through every API response into every screen and report.
 - **No build step for Node code.** TypeScript runs directly on Node ≥ 22.18 (type stripping), so `node packages/cli/src/main.ts` works from a clean checkout.
-- **Local by default.** The API binds to 127.0.0.1, stores traces under `.data/`, and optionally requires a bearer token (`OBSIDIAN_API_TOKEN`).
+- **Local by default.** The API binds to 127.0.0.1, stores traces under `.data/`, and optionally requires a bearer token (`INSTANT_API_TOKEN`).
 
 ## Analysis rules
 

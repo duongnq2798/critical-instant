@@ -5,7 +5,7 @@
 **Category:** Developer Tooling & Host Tools (eligible for the Grand Prize, and for one bonus prize).
 **Bonus target:** Best Codelab/Tutorial — a tutorial on instrumenting and diagnosing a real-time deadline miss on QNX 8.0 is useful on its own, and it reuses the probe header. *Best use of QNX-specific Technologies* is the alternative if we add a resource manager (see below); only one bonus can be won.
 
-**One-line pitch:** OBSIDIAN connects a deadline miss to its cause in a QNX kernel trace, and fails CI when a change makes timing worse.
+**One-line pitch:** Critical Instant connects a deadline miss to its cause in a QNX kernel trace, and fails CI when a change makes timing worse.
 
 ## Why this can win, criterion by criterion
 
@@ -19,7 +19,7 @@
 ## Differentiators
 
 1. **Symptom → cause in one click** (budget line → exact window → who ran).
-2. **Timing regression gate for CI** (`obsidian compare`, exit code).
+2. **Timing regression gate for CI** (`instant compare`, exit code).
 3. **Same engine everywhere:** CLI, HTTP API, web, MCP.
 4. **No agent daemon needed on the target:** stock `tracelogger` plus a header-only probe.
 
@@ -34,4 +34,4 @@
 1. Build `runtime/qnx-agent` with qcc, run on QEMU x86_64, capture baseline + regression, commit the real `.txt` traces as fixtures, add parser tests on them. **(needs the user's QNX SDP install)**
 2. Record the < 3 min video on the real capture.
 3. Write the codelab ([docs/guides/CAPTURE.md](guides/CAPTURE.md) is the seed).
-4. Optional bonus-track feature: a `/dev/obsidian` resource manager that exposes live span stats from the target.
+4. Optional bonus-track feature: a `/dev/instant` resource manager that exposes live span stats from the target.

@@ -1,13 +1,13 @@
 import type { InterruptInstance, Interval, KernelCallInstance, ParsedTrace, RunSlice, SpanInstance, ThreadInfo, TraceModel } from './types.ts';
 
 /**
- * OBSIDIAN user-event protocol (emitted by runtime/qnx-agent/obsidian_probe.h via
+ * Critical Instant user-event protocol (emitted by runtime/qnx-agent/instant_probe.h via
  * TraceEvent(_NTO_TRACE_INSERTUSRSTREVENT, ...)):
- *   OBS|B|<span>            span begin on the calling thread
- *   OBS|E|<span>            span end on the calling thread
- *   OBS|BUDGET|<span>|<us>  declare a timing budget in microseconds
+ *   INST|B|<span>            span begin on the calling thread
+ *   INST|E|<span>            span end on the calling thread
+ *   INST|BUDGET|<span>|<us>  declare a timing budget in microseconds
  */
-const OBS_RE = /OBS\|(B|E|BUDGET)\|([^|\s]+)(?:\|(\d+(?:\.\d+)?))?/;
+const MARKER_RE = /INST\|(B|E|BUDGET)\|([^|\s]+)(?:\|(\d+(?:\.\d+)?))?/;
 
 export function threadKey(pid: number, tid: number): string {
   return `${pid}:${tid}`;
@@ -109,7 +109,7 @@ export function buildModel(trace: ParsedTrace): TraceModel {
 
     if (/US(R|ER)/.test(e.cls)) {
       const hay = [e.args['str'], e.args['string'], e.text, e.ev, ...Object.values(e.args)].filter(Boolean).join(' ');
-      const m = OBS_RE.exec(hay);
+      const m = MARKER_RE.exec(hay);
       if (!m) continue;
       const key = pid !== null && tid !== null ? threadKey(pid, tid) : running[e.cpu];
       if (m[1] === 'BUDGET') {

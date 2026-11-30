@@ -4,4 +4,4 @@
 - Trace engine: traceprinter parser, thread-state model, 8 analysis rules with evidence, regression comparison, Markdown reports, deterministic scheduler simulator.
 - CLI (`analyze`, `report`, `compare`, `sample`, `doctor`, `serve`), HTTP API, MCP server, Claude Code skill.
 - Web workspace: home, diagnostics, budget line, timeline explorer, threads, regression gate, trace library, capture guide.
-- QNX runtime: `obsidian_probe.h`, `obsidian-demo`, `obsidian-capture.sh` (not yet compiled on SDP 8.0).
+- QNX runtime: `instant_probe.h`, `instant-demo`, `instant-capture.sh` (not yet compiled on SDP 8.0).

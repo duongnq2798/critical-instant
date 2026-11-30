@@ -23,10 +23,10 @@ const dim = (s: string) => c('2', s);
 const bold = (s: string) => c('1', s);
 const sevColor: Record<string, (s: string) => string> = { critical: (s) => c('31;1', s), warning: (s) => c('33', s), info: (s) => c('36', s) };
 
-const HELP = `${bold('obsidian')} ${VERSION} — real-time intelligence for QNX kernel traces
+const HELP = `${bold('instant')} ${VERSION} — real-time intelligence for QNX kernel traces
 
 ${bold('USAGE')}
-  obsidian <command> [options]
+  instant <command> [options]
 
 ${bold('COMMANDS')}
   analyze <trace.txt>              Analyze traceprinter output and print findings
@@ -34,7 +34,7 @@ ${bold('COMMANDS')}
   compare <baseline> <candidate>   Regression check; exit code 1 on regression (CI gate)
   sample  [--out dir]              Write the synthetic demo traces (clearly labelled)
   doctor                           Check the host / QNX toolchain environment
-  serve   [--port 8787]            Start the OBSIDIAN API server for the web workspace
+  serve   [--port 8787]            Start the Critical Instant API server for the web workspace
 
 ${bold('COMMON OPTIONS')}
   --json                     Machine-readable output
@@ -45,7 +45,7 @@ ${bold('COMMON OPTIONS')}
 
 ${bold('CAPTURE ON THE TARGET')}
   tracelogger -s 3 -w -f /tmp/run.kev && traceprinter -f /tmp/run.kev -o /tmp/run.txt
-  (see runtime/qnx-agent/scripts/obsidian-capture.sh)
+  (see runtime/qnx-agent/scripts/instant-capture.sh)
 `;
 
 function fail(msg: string, code = 2): never {
@@ -85,7 +85,7 @@ function printFinding(f: Finding) {
 
 function printAnalysis(a: Analysis, file: string) {
   const prov = a.meta.provenance === 'synthetic' ? c('35;1', 'SYNTHETIC (simulated, not from a QNX target)') : a.meta.provenance.toUpperCase();
-  console.log(`${bold('OBSIDIAN')} ${dim('·')} ${file}`);
+  console.log(`${bold('Critical Instant')} ${dim('·')} ${file}`);
   console.log(`provenance ${prov}`);
   console.log(`${fmtNs(a.meta.durationNs)} · ${a.meta.cpuCount} CPU · ${a.meta.eventCount.toLocaleString()} events · ${a.meta.threadCount} threads · health ${bold(String(a.healthScore))}/100`);
   for (const s of a.spans) {
@@ -121,7 +121,7 @@ async function main() {
 
   switch (cmd) {
     case 'analyze': {
-      if (!rest[0]) fail('usage: obsidian analyze <trace.txt>');
+      if (!rest[0]) fail('usage: instant analyze <trace.txt>');
       const { analysis } = analyzeTrace(loadTrace(rest[0], { cyclesPerSec: cps }), aopts);
       if (values.json) console.log(JSON.stringify(analysis, null, 2));
       else printAnalysis(analysis, rest[0]);
@@ -129,9 +129,9 @@ async function main() {
       return;
     }
     case 'report': {
-      if (!rest[0]) fail('usage: obsidian report <trace.txt> [-o report.md]');
+      if (!rest[0]) fail('usage: instant report <trace.txt> [-o report.md]');
       const { analysis } = analyzeTrace(loadTrace(rest[0], { cyclesPerSec: cps }), aopts);
-      const md = renderMarkdownReport(analysis, `OBSIDIAN report — ${rest[0]}`);
+      const md = renderMarkdownReport(analysis, `Critical Instant report — ${rest[0]}`);
       if (values.out) {
         writeFileSync(values.out, md);
         console.log(`wrote ${values.out}`);
@@ -139,7 +139,7 @@ async function main() {
       return;
     }
     case 'compare': {
-      if (rest.length < 2) fail('usage: obsidian compare <baseline.txt> <candidate.txt>');
+      if (rest.length < 2) fail('usage: instant compare <baseline.txt> <candidate.txt>');
       const tol = values.tolerance ? Number(values.tolerance) : undefined;
       if (tol !== undefined && !(tol > 0 && tol < 10)) fail('--tolerance must be a positive fraction, e.g. 0.2');
       const a = analyzeTrace(loadTrace(rest[0], { cyclesPerSec: cps }), aopts).analysis;
@@ -150,7 +150,7 @@ async function main() {
         writeFileSync(values.out, renderComparisonMarkdown(cmp));
         console.log(`wrote ${values.out}`);
       } else {
-        console.log(`${bold('OBSIDIAN regression check')} ${cmp.verdict === 'pass' ? c('32;1', 'PASS') : c('31;1', 'FAIL')}`);
+        console.log(`${bold('Critical Instant regression check')} ${cmp.verdict === 'pass' ? c('32;1', 'PASS') : c('31;1', 'FAIL')}`);
         console.log(cmp.summary);
         for (const d of cmp.regressions) console.log(`  ${c('31', '▲')} ${d.subject} ${d.metric}: ${d.unit === 'ns' ? `${fmtNs(d.baseline)} → ${fmtNs(d.candidate)}` : `${d.baseline.toFixed(1)} → ${d.candidate.toFixed(1)}`}${d.ratio ? dim(` (${d.ratio.toFixed(2)}×)`) : ''}`);
         for (const d of cmp.improvements.slice(0, 5)) console.log(`  ${c('32', '▼')} ${d.subject} ${d.metric}`);
@@ -197,7 +197,7 @@ async function main() {
       return;
     }
     default:
-      fail(`unknown command "${cmd}". Run obsidian --help.`);
+      fail(`unknown command "${cmd}". Run instant --help.`);
   }
 }
 
