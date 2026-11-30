@@ -142,3 +142,16 @@ test('handles a large trace in reasonable time', () => {
   assert.ok(r.analysis.meta.eventCount > 50_000);
   assert.ok(ms < 5000, `analysis took ${ms.toFixed(0)} ms`);
 });
+
+test('regression scenario equals all three faults switched on', () => {
+  const all = simulate({ ...SCENARIOS.regression, regression: false, faults: { hog: true, slowServer: true, irqStorm: true } });
+  assert.equal(all, simulate(SCENARIOS.regression));
+});
+
+test('a single injected fault changes the budget picture', () => {
+  const base = analyzeTrace(parseTraceText(simulate(SCENARIOS.baseline))).analysis;
+  const hogRun = analyzeTrace(parseTraceText(simulate({ ...SCENARIOS.baseline, name: 'hog', faults: { hog: true } })));
+  const v = (a: typeof base) => a.spans.find((s) => s.name === 'control_cycle')!.violations;
+  assert.ok(v(hogRun.analysis) > v(base), `hog ${v(hogRun.analysis)} vs base ${v(base)}`);
+  assert.ok(hogRun.model.threads.has('4106:1'));
+});
