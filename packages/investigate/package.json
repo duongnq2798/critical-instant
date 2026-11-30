@@ -1,0 +1,12 @@
+{
+  "name": "@critical-instant/investigate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI investigator whose every claim is verified against the QNX trace",
+  "type": "module",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
+    "@critical-instant/trace-engine": "workspace:*"
+  }
+}
