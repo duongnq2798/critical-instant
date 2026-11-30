@@ -146,6 +146,8 @@ A read-only hosted copy can be deployed to any small Ubuntu 24.04 VPS with one c
 
 ## Documentation
 
+**Start here: [Codelab: from first probe to a failing CI gate](docs/guides/CODELAB.md)** (5 minutes without a target, 15 with one).
+
 [Architecture](docs/ARCHITECTURE.md) · [QNX integration](docs/QNX_INTEGRATION.md) · [Technical decisions](docs/TECHNICAL_DECISIONS.md) · [Implementation status](docs/IMPLEMENTATION_STATUS.md) · [Risks](docs/RISKS.md) · [Competition research](docs/COMPETITION_RESEARCH.md) · [Judging scorecard](docs/JUDGING_SCORECARD.md) · [Submission checklist](docs/SUBMISSION_CHECKLIST.md) · [Security](SECURITY.md)
 
 ## License

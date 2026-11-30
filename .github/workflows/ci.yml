@@ -20,3 +20,8 @@ jobs:
           node packages/cli/src/main.ts sample --out /tmp/traces
           node packages/cli/src/main.ts compare /tmp/traces/synthetic-baseline.txt /tmp/traces/synthetic-baseline.txt
           ! node packages/cli/src/main.ts compare /tmp/traces/synthetic-baseline.txt /tmp/traces/synthetic-regression.txt
+      - name: Timing regression gate on the real QNX 8.0 captures (must pass on itself, fail on the regression)
+        run: |
+          node packages/cli/src/main.ts compare examples/traces/qnx80-vbox-baseline.txt.gz examples/traces/qnx80-vbox-baseline.txt.gz
+          ! node packages/cli/src/main.ts compare examples/traces/qnx80-vbox-baseline.txt.gz examples/traces/qnx80-vbox-regression.txt.gz -o timing-gate.md
+          cat timing-gate.md >> "$GITHUB_STEP_SUMMARY"

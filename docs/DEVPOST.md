@@ -21,6 +21,7 @@ Developer Tooling & Host Tools
 ## "Try it out" links
 
 - https://github.com/duongnq2798/critical-instant
+- Codelab: https://github.com/duongnq2798/critical-instant/blob/main/docs/guides/CODELAB.md
 
 ## About the project (paste below this line)
 
@@ -112,7 +113,6 @@ The AI investigator, measured ([evidence](evidence/INVESTIGATE_EVAL.md)):
 - Capture on real hardware (Raspberry Pi 4/5) or a VM with dedicated cores, where timings reflect QNX itself.
 - Follow SEND/REPLY chains across processes, so a miss is traced back to the server thread that caused it.
 - Live streaming from `tracelogger` to the workspace during a run.
-- A codelab: from first probe to a failing CI gate in 15 minutes.
 
 ## Honesty notes
 
@@ -155,7 +155,7 @@ On the analysis host (Windows, macOS or Linux; Node >= 22.18, pnpm):
     node packages/cli/src/main.ts compare baseline.txt regression.txt   # exit 1 on regression
     pnpm build:web && pnpm api                                         # http://127.0.0.1:8787
 
-Full guide: docs/guides/CAPTURE.md. Evidence: docs/evidence/QNX_BUILD.md, docs/evidence/QNX_CAPTURE.md.
+Step-by-step codelab: docs/guides/CODELAB.md. Full capture guide: docs/guides/CAPTURE.md. Evidence: docs/evidence/QNX_BUILD.md, docs/evidence/QNX_CAPTURE.md.
 
 ### How the project meets the main technology requirement
 

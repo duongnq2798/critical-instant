@@ -1,5 +1,7 @@
 # Find the thread that broke your deadline on QNX 8.0
 
+For a guided first run with expected outputs, see the [codelab](CODELAB.md).
+
 A step-by-step guide: instrument a periodic task, capture a kernel trace on QNX 8.0, and use Critical Instant to explain each deadline miss and to block regressions in CI.
 
 **Prerequisites**
