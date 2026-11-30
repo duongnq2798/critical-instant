@@ -335,7 +335,7 @@
     "verdict": {
      "status": "verified",
      "actual": 228000,
-     "note": "ns the culprit was RUNNING while the victim was READY"
+     "note": "observed ns the culprit ran, at equal or higher priority, while the victim was READY"
     }
    },
    {
@@ -350,7 +350,7 @@
     "verdict": {
      "status": "verified",
      "actual": 227001,
-     "note": "ns the culprit was RUNNING while the victim was READY"
+     "note": "observed ns the culprit ran, at equal or higher priority, while the victim was READY"
     }
    },
    {

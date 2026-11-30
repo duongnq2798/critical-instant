@@ -100,21 +100,17 @@ export function verifyAssertion(ctx: QueryContext, a: Assertion): Verdict {
         if (vt.prio == null || ct.prio == null) return unv('thread priority unknown in this trace');
         // A thread can only keep another off a CPU if it runs at the same or a higher priority.
         if (ct.prio < vt.prio) return { status: 'contradicted', actual: 0, note: `culprit priority ${ct.prio} is below the victim's ${vt.prio}, so it cannot preempt it` };
-        // Count observed time the culprit RUNNING on the CPU the victim was waiting for: the CPU the victim
-        // next ran on after that READY stretch (or the CPU its READY event was logged on, if it never ran again).
-        const vi = vt.intervals;
+        // Observed time the culprit was RUNNING while the victim was READY. Any CPU counts: the trace has no
+        // affinity data, and on SMP a READY thread is kept off every CPU it could use (it may resume on another one).
         let overlap = 0;
-        for (let k = 0; k < vi.length; k++) {
-          const r = vi[k];
+        for (const r of vt.intervals) {
           if (r.state !== 'READY' || r.end <= a.from || r.start >= a.to) continue;
-          const next = vi.slice(k + 1).find((x) => x.state === 'RUNNING');
-          const cpu = next ? next.cpu : r.cpu;
           for (const x of ct.intervals) {
-            if (x.state !== 'RUNNING' || x.cpu !== cpu || x.end <= r.start || x.start >= r.end) continue;
+            if (x.state !== 'RUNNING' || x.end <= r.start || x.start >= r.end) continue;
             overlap += observedOverlap(m, Math.max(r.start, x.start), Math.min(r.end, x.end), a.from, a.to);
           }
         }
-        return judge(overlap >= 1_000, overlap, 'observed ns the culprit ran, at equal or higher priority, on the CPU the victim was waiting for');
+        return judge(overlap >= 1_000, overlap, 'observed ns the culprit ran, at equal or higher priority, while the victim was READY');
       }
       default:
         return unv(`unknown assertion type "${(a as { type?: unknown }).type}"`);

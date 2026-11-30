@@ -99,3 +99,12 @@ test('windows outside the trace and malformed fields are unverifiable, not contr
   assert.equal(verifyAssertion(ctx, { type: 'cpu_share', thread: '794651:3', cpu: 0, from: A, to: B } as never).status, 'unverifiable');
   assert.equal(verifyAssertion(ctx, { type: 'span_count', span: 'control_cycle', field: 'nope' as never, value: 416 }).status, 'unverifiable');
 });
+
+test('SMP: a higher-priority thread that took the victim\'s CPU is verified even if the victim resumes on another CPU', () => {
+  const base = { ...SCENARIOS.baseline, seed: 7, name: 'b' };
+  const t = analyzeTrace(parseTraceText(simulate({ ...base, name: 'hog-s7', faults: { hog: true } })));
+  const ctx: QueryContext = { name: 'hog-s7', ...t };
+  // motor_ctrl READY 37.307-38.012 ms after 4106:2 took CPU 1; it resumed on CPU 0 when 4106:1 finished.
+  const v = verifyAssertion(ctx, { type: 'preempted_by', victim: '4101:1', culprit: '4106:2', from: 37307001, to: 38012001 });
+  assert.equal(v.status, 'verified', JSON.stringify(v));
+});
