@@ -14,3 +14,5 @@ export { timelineWindow } from './timeline.ts';
 export type { TimelineData } from './timeline.ts';
 export { windowStats, resolveThread, spanInstances, threadStates, threadMetricsOf, overview, QueryError } from './query.ts';
 export type { QueryContext, WindowStats, WindowThreadRow } from './query.ts';
+export { verifyAssertion, ASSERTION_SCHEMA } from './verify.ts';
+export type { Assertion, Verdict, StateBucket } from './verify.ts';
