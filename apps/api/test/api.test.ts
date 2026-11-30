@@ -14,11 +14,13 @@ async function withServer(opts: { token?: string }, fn: (base: string) => Promis
   try { await fn(`http://127.0.0.1:${port}`); } finally { srv.close(); }
 }
 
-test('lists seeded synthetic samples and serves analysis, timeline, compare', async () => {
+test('lists seeded synthetic samples and real QNX captures, serves analysis, timeline, compare', async () => {
   await withServer({}, async (base) => {
     const list = await (await fetch(`${base}/api/traces`)).json();
-    assert.equal(list.items.length, 2);
-    assert.ok(list.items.every((t: { provenance: string }) => t.provenance === 'synthetic'));
+    const prov = Object.fromEntries(list.items.map((t: { id: string; provenance: string }) => [t.id, t.provenance]));
+    assert.deepEqual(prov, { 'sample-baseline': 'synthetic', 'sample-regression': 'synthetic', 'qnx-baseline': 'live', 'qnx-regression': 'live' });
+    const real = await (await fetch(`${base}/api/traces/qnx-regression/spans`)).json();
+    assert.ok(real.gaps.length > 0, 'real VM capture reports its silent gaps');
     const a = await (await fetch(`${base}/api/traces/sample-regression`)).json();
     assert.ok(a.analysis.findings.length > 0);
     const tl = await (await fetch(`${base}/api/traces/sample-regression/timeline?from=0&to=5000000`)).json();

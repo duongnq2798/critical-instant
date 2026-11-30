@@ -96,6 +96,13 @@ a:hover { text-decoration: underline; }
   font: 12px var(--font-ledger); color: var(--ink-2);
   min-height: 24px;
 }
+.proof-short { display: none; }
+.proof a { white-space: nowrap; }
+@media (max-width: 560px) {
+  .proof { flex-wrap: nowrap; white-space: nowrap; }
+  .proof-wide { display: none; }
+  .proof-short { display: inline; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
 .page { padding: 24px; max-width: 1480px; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
 h1 { font-size: 24px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
@@ -130,7 +137,7 @@ h3 { font-size: 14px; font-weight: 600; margin: 0; }
   background: var(--surface-2); border: 1px solid var(--line-strong);
 }
 
-.badge {
+.badge { white-space: nowrap; flex-shrink: 0;
   display: inline-flex; align-items: center; gap: 6px;
   height: 22px; padding: 0 8px; border-radius: 999px;
   font: 600 11px var(--font-ledger); letter-spacing: 0.04em; text-transform: uppercase;
@@ -201,6 +208,7 @@ td.num, th.num { text-align: right; font-family: var(--font-ledger); font-varian
 }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.hatch, .legend i.hatch { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 55%, transparent) 0 1px, transparent 1px 5px); }
 
 .code {
   background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md);

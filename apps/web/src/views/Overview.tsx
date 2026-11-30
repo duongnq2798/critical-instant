@@ -21,6 +21,8 @@ export function Overview({ id }: { id: string }) {
   for (const f of a.findings) counts[f.severity]++;
   const shown = a.findings.filter((f) => sev === 'all' || f.severity === sev);
   const budgeted = a.spans.find((s) => s.budgetNs);
+  // The engine names the worst miss it could observe when the worst one sits in a silent gap.
+  const worstObserved = a.findings.find((f) => f.rule === 'timing-budget' && f.subjects[0] === budgeted?.thread)?.metrics?.worstObservedNs as number | undefined;
 
   const download = async () => {
     const md = await api.report(id);
@@ -56,7 +58,10 @@ export function Overview({ id }: { id: string }) {
           <div className="kpi-value" style={{ color: budgeted && budgeted.stats.max > (budgeted.budgetNs ?? Infinity) ? 'var(--crit)' : 'var(--ink)' }}>
             {budgeted ? fmtNs(budgeted.stats.max) : '—'}
           </div>
-          <div className="kpi-sub">{budgeted ? `p99 ${fmtNs(budgeted.stats.p99)} · budget ${fmtNs(budgeted.budgetNs!)}` : 'no probe spans in this trace'}</div>
+          <div className="kpi-sub">
+            {budgeted ? `p99 ${fmtNs(budgeted.stats.p99)} · budget ${fmtNs(budgeted.budgetNs!)}` : 'no probe spans in this trace'}
+            {worstObserved != null && budgeted && worstObserved < budgeted.stats.max && <> · mostly unobserved; worst observed {fmtNs(worstObserved)}</>}
+          </div>
         </div>
         <div className="card kpi">
           <div className="kpi-label">Budget misses</div>

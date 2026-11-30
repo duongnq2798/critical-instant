@@ -15,10 +15,16 @@ export function BudgetStrip({ traceId, data, height = 150, compact = false }: { 
   if (!group) return null;
   const W = 1000;
   const H = height;
-  const pad = { t: 10, b: 18 };
+  const pad = { t: 12, b: 18 };
   const span = Math.max(1, data.end - data.start);
-  const maxD = Math.max(group.budgetNs ? group.budgetNs * 1.6 : 0, ...group.items.map((i) => i[1]));
-  const y = (d: number) => H - pad.b - (d / maxD) * (H - pad.t - pad.b);
+  // One far outlier (e.g. a 100 ms hypervisor stall) would flatten every other bar, so the scale
+  // stops at max(4× budget, 1.25× p99); taller bars are cut and marked, and the tooltip keeps the real value.
+  const sorted = group.items.map((i) => i[1]).sort((p, q) => p - q);
+  const realMax = sorted[sorted.length - 1] ?? 0;
+  const p99 = sorted[Math.min(sorted.length - 1, Math.floor(0.99 * sorted.length))] ?? 0;
+  const maxD = Math.max(group.budgetNs ? group.budgetNs * 1.6 : 0, Math.min(realMax, Math.max(group.budgetNs ? group.budgetNs * 4 : 0, p99 * 1.25)));
+  const cut = (d: number) => d > maxD;
+  const y = (d: number) => H - pad.b - (Math.min(d, maxD) / maxD) * (H - pad.t - pad.b);
   const x = (t: number) => ((t - data.start) / span) * W;
   const bw = Math.max(1, (W / group.items.length) * 0.62);
   const budgetY = group.budgetNs ? y(group.budgetNs) : null;
@@ -28,11 +34,18 @@ export function BudgetStrip({ traceId, data, height = 150, compact = false }: { 
     go(`/t/${encodeURIComponent(traceId)}/timeline?from=${Math.round(start - padNs)}&to=${Math.round(start + dur + padNs)}&hl=${Math.round(start)},${Math.round(start + dur)}&thread=${encodeURIComponent(group.thread)}`);
   };
   const h = hover !== null ? group.items[hover] : null;
+  const gaps = data.gaps ?? [];
+  // A miss is "unobserved" when most of its overrun lies inside a silent gap (same rule as the engine).
+  const gapIn = (t: number, d: number) => gaps.reduce((s, [a, b]) => s + Math.max(0, Math.min(b, t + d) - Math.max(a, t)), 0);
+  const unobserved = (t: number, d: number) => group.budgetNs != null && gapIn(t, d) > 0.5 * (d - group.budgetNs);
 
   return (
     <figure style={{ margin: 0 }}>
       <div style={{ position: 'relative' }}>
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" width="100%" height={H} role="img" aria-label={`${group.name}: ${group.items.length} instances, ${misses.length} over the ${group.budgetNs ? fmtNs(group.budgetNs) : ''} budget`} onMouseLeave={() => setHover(null)}>
+        {gaps.map(([a, b], i) => (
+          <div key={i} className="hatch" aria-hidden style={{ position: 'absolute', top: 0, bottom: 18, left: `${(x(a) / W) * 100}%`, width: `max(1px, ${((b - a) / span) * 100}%)` }} />
+        ))}
+        <svg style={{ position: 'relative', display: 'block' }} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" width="100%" height={H} role="img" aria-label={`${group.name}: ${group.items.length} instances, ${misses.length} over the ${group.budgetNs ? fmtNs(group.budgetNs) : ''} budget`} onMouseLeave={() => setHover(null)}>
           {group.items.map(([t, d], i) => {
             const over = group.budgetNs != null && d > group.budgetNs;
             return (
@@ -50,6 +63,9 @@ export function BudgetStrip({ traceId, data, height = 150, compact = false }: { 
               />
             );
           })}
+          {group.items.map(([t, d], i) =>
+            cut(d) ? <rect key={`c${i}`} x={x(t) - bw / 2 - 1} y={pad.t - 6} width={bw + 2} height={3} fill="var(--ink)" pointerEvents="none" /> : null,
+          )}
           {budgetY !== null && (
             <>
               <line x1={0} x2={W} y1={budgetY} y2={budgetY} stroke="var(--warn)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
@@ -68,16 +84,23 @@ export function BudgetStrip({ traceId, data, height = 150, compact = false }: { 
             <div style={{ color: group.budgetNs && h[1] > group.budgetNs ? 'var(--crit)' : 'var(--ink)' }}>
               {fmtNs(h[1])}{group.budgetNs ? ` · ${(h[1] / group.budgetNs).toFixed(2)}× budget` : ''}
             </div>
-            {group.budgetNs && h[1] > group.budgetNs && <div className="muted">click to explain</div>}
+            {group.budgetNs && h[1] > group.budgetNs && <div className="muted">{unobserved(h[0], h[1]) ? 'overrun inside unobserved time · click to see' : 'click to explain'}</div>}
           </div>
         )}
       </div>
       <figcaption style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginTop: 8, fontSize: 12 }} className="muted">
         <span>
           <span className="ledger ink2">{group.name}</span> on thread <span className="ledger">{group.thread}</span> · {group.items.length} instances
+          {gaps.length > 0 && (
+            <>
+              {' · '}
+              <i className="hatch" aria-hidden style={{ display: 'inline-block', width: 10, height: 10, verticalAlign: -1, marginRight: 4 }} />
+              unobserved (no events on any CPU)
+            </>
+          )}
         </span>
         <span className="ledger">
-          0 → {fmtNs(span)}
+          {realMax > maxD && <>bars above {fmtNs(maxD)} are cut (max {fmtNs(realMax)}) · </>}0 → {fmtNs(span)}
         </span>
       </figcaption>
       {!compact && (
@@ -87,11 +110,12 @@ export function BudgetStrip({ traceId, data, height = 150, compact = false }: { 
           ) : (
             <>
               <span className="muted" style={{ fontSize: 12 }}>Worst misses:</span>
-              {misses.slice(0, 5).map(({ i, it }) => (
+              {/* observed misses first (they can be explained), then unobserved ones; each group by duration */}
+              {[...misses].sort((p, q) => Number(unobserved(p.it[0], p.it[1])) - Number(unobserved(q.it[0], q.it[1]))).slice(0, 5).map(({ i, it }) => (
                 <button key={i} className="btn" style={{ height: 28, fontSize: 12 }} onClick={() => explain(it[0], it[1])}>
                   <span style={{ color: 'var(--crit)' }} aria-hidden>◆</span>
                   <span className="ledger">{fmtNs(it[1])}</span>
-                  <span className="muted">explain →</span>
+                  <span className="muted">{unobserved(it[0], it[1]) ? 'unobserved →' : 'explain →'}</span>
                 </button>
               ))}
             </>

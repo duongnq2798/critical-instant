@@ -100,12 +100,24 @@ export function App() {
             {current && (
               <div className="proof">
                 <ProvBadge p={current.provenance} />
-                <span>
+                {/* Short variant for phones (≤ 36 chars); CSS shows exactly one of the two. */}
+                <span className="proof-short">
+                  {current.provenance === 'synthetic' ? 'not from a QNX target' : current.provenance === 'live' ? 'QNX 8.0' : 'traceprinter'}
+                  {current.silentNs > 0.05 * current.durationNs && <> · {Math.round((100 * current.silentNs) / current.durationNs)}% unobserved</>}
+                </span>
+                <span className="proof-wide">
                   {current.provenance === 'synthetic'
                     ? 'Simulated by Critical Instant — not captured on a QNX target.'
-                    : 'traceprinter output from a QNX 8.0 target.'}
+                    : current.provenance === 'live'
+                      ? 'Captured on QNX 8.0 with tracelogger.'
+                      : 'traceprinter output from a QNX target.'}
+                  {current.silentNs > 0.05 * current.durationNs && (
+                    <> {Math.round((100 * current.silentNs) / current.durationNs)}% unobserved (no events on any CPU).</>
+                  )}
                 </span>
-                <a href="#/capture">capture a real trace →</a>
+                <a href="#/capture" aria-label={current.provenance === 'synthetic' ? 'capture a real trace' : 'how it was captured'}>
+                  <span className="proof-wide">{current.provenance === 'synthetic' ? 'capture a real trace' : 'how it was captured'} </span>→
+                </a>
               </div>
             )}
           </div>

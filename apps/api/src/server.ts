@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { gunzipSync } from 'node:zlib';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, resolve, dirname } from 'node:path';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
@@ -83,11 +84,22 @@ function getModel(store: Store, id: string): TraceModel {
   return model;
 }
 
+/** Real captures shipped with the repo (gzipped traceprinter text). Provenance comes from the file. */
+const REAL_TRACES: { id: string; name: string; file: string }[] = [
+  { id: 'qnx-baseline', name: 'QNX 8.0 capture · baseline', file: 'qnx80-vbox-baseline.txt.gz' },
+  { id: 'qnx-regression', name: 'QNX 8.0 capture · regression', file: 'qnx80-vbox-regression.txt.gz' },
+];
+
 function seedSamples(store: Store) {
   for (const [key, spec] of Object.entries(SCENARIOS)) {
     // Re-generated on every start so samples always reflect the current engine.
     const id = `sample-${key}`;
     ingest(store, `Synthetic · ${key}`, simulate(spec), 'synthetic', id);
+  }
+  for (const r of REAL_TRACES) {
+    const path = join(ROOT, 'examples/traces', r.file);
+    if (!existsSync(path)) continue;
+    ingest(store, r.name, gunzipSync(readFileSync(path)).toString('utf8'), undefined, r.id);
   }
 }
 
@@ -104,6 +116,7 @@ function summary(r: TraceRecord) {
     cpuCount: a.meta.cpuCount,
     threadCount: a.meta.threadCount,
     healthScore: a.healthScore,
+    silentNs: a.meta.silentNs ?? 0,
     findings: { critical: a.findings.filter((f) => f.severity === 'critical').length, warning: a.findings.filter((f) => f.severity === 'warning').length, info: a.findings.filter((f) => f.severity === 'info').length },
   };
 }
@@ -270,7 +283,7 @@ export function createApp(opts: AppOptions = {}) {
             const k = `${s.name}|${s.key}`;
             (groups[k] ??= { name: s.name, thread: s.key, budgetNs: model.budgets.get(s.name) ?? null, items: [] }).items.push([s.start, s.duration]);
           }
-          return send(res, 200, { start: model.start, end: model.end, groups: Object.values(groups) });
+          return send(res, 200, { start: model.start, end: model.end, groups: Object.values(groups), gaps: model.gaps.map((g) => [g.start, g.end]) });
         }
         if (sub === 'latency') {
           const key = url.searchParams.get('thread');

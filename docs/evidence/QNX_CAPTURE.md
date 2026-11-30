@@ -46,7 +46,11 @@ They also led to a new rule, `trace-gaps`. In the baseline, **118 stretches of a
 - `instant compare baseline.txt regression.txt` → **FAIL, exit code 1**, 19 regressions. Examples:
   - `control_cycle` budget violation rate 7.0 % → 14.1 %;
   - `instant-demo/sensor` ready latency p99 180.7 µs → 2.80 ms.
-- Regression run: of 416 `control_cycle` budget misses, **9 overlap silent gaps** (their cause is not observable). The other 407 happened in observed time. In the worst observed misses the control thread is REPLY-blocked on `sensor`, while the prio-55 `load1`/`load2` threads hold the CPUs.
+- Regression run: of 416 `control_cycle` budget misses, **9 overlap silent gaps** (their cause is not observable). The other 407 happened in observed time.
+  - The worst instance (106.14 ms) is mostly inside a silent gap, so Critical Instant explains the worst *observed* miss instead: 4.94 ms, during which `control` was RUNNING 4.53 ms, READY 315 µs and REPLY-blocked 96 µs. The prio-55 `load2` ran on the other CPU in that window.
+  - Because the trace has silent gaps, that RUNNING time may also include hypervisor stalls shorter than the 5 ms gap threshold; the finding says so.
+
+Both full captures ship with the repo as `examples/traces/qnx80-vbox-{baseline,regression}.txt.gz` (provenance `live`). The web app loads them at start, labels them "QNX capture", and draws the silent gaps as a hatched "unobserved" band on the timeline and the budget line.
 
 ## Limits
 

@@ -158,6 +158,44 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
       g.fillText(fmtNs(t), x + 4, AXIS_H / 2);
     }
 
+    // unobserved (silent gaps): no event on any CPU — a neutral hatch, never a data colour
+    if (data.gaps.length) {
+      const tile = document.createElement('canvas');
+      tile.width = tile.height = 8 * dpr;
+      const tg = tile.getContext('2d')!;
+      tg.scale(dpr, dpr);
+      tg.strokeStyle = muted;
+      tg.globalAlpha = 0.45;
+      tg.lineWidth = 1;
+      tg.beginPath();
+      tg.moveTo(0, 8);
+      tg.lineTo(8, 0);
+      tg.moveTo(-2, 2);
+      tg.lineTo(2, -2);
+      tg.moveTo(6, 10);
+      tg.lineTo(10, 6);
+      tg.stroke();
+      const pat = g.createPattern(tile, 'repeat')!;
+      pat.setTransform(new DOMMatrix().scale(1 / dpr));
+      g.save();
+      g.beginPath();
+      g.rect(LABEL_W, 0, plotW + 12, height);
+      g.clip();
+      for (const [s, e] of data.gaps) {
+        const x0 = X(s);
+        const w = (e - s) * k;
+        if (x0 + w < LABEL_W || x0 > width) continue;
+        g.fillStyle = pat;
+        g.fillRect(x0, AXIS_H, Math.max(1, w), height - AXIS_H);
+        if (w > 84) {
+          g.fillStyle = muted;
+          g.font = `10px ${mono}`;
+          g.fillText('unobserved', Math.max(LABEL_W, x0) + 4, AXIS_H + data.cpus.length * CPU_H + IRQ_H / 2 + 2);
+        }
+      }
+      g.restore();
+    }
+
     // highlight window (evidence)
     if (hl) {
       const x0 = Math.max(LABEL_W, X(hl[0]));
@@ -305,6 +343,8 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
     const [a, b] = view;
     const t = a + ((px - LABEL_W) / plotW) * (b - a);
     const tol = ((b - a) / plotW) * 2;
+    const gap = data.gaps.find(([s, e]) => s <= t && e >= t);
+    if (gap) return ['Unobserved', `${fmtNs(gap[1] - gap[0])} with no event on any CPU`, `@ ${fmtNs(gap[0])}`, 'The target was not executing (VM descheduled) or trace buffers were lost.'];
     if (py >= laneTop) {
       const ln = lanes[Math.floor((py - laneTop) / LANE_H)];
       if (!ln) return null;
@@ -356,6 +396,7 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
         <span><i style={{ background: STATE_COLOR.RECEIVE }} />RECEIVE blocked</span>
         <span><i style={{ background: '#2a303c' }} />sleeping / other</span>
         <span><i style={{ background: '#3ddc97', height: 3 }} />probe span · <span style={{ color: 'var(--crit)' }}>red = over budget</span></span>
+        {data && data.gaps.length > 0 && <span><i className="hatch" />unobserved: no event on any CPU</span>}
       </div>
 
       <div className="tl-wrap" ref={wrapRef}>

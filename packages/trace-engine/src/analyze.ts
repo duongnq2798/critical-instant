@@ -142,7 +142,11 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
     if (!sm.budgetNs || sm.violations === 0) continue;
     const list = spanGroups.get(`${sm.name}|${sm.thread}`)!;
     const worst = [...list].sort((a, b) => b.duration - a.duration);
-    const w = worst[0];
+    // A miss whose overrun mostly lies in a silent gap was not observed; explain the worst *observed* one.
+    const gapMiss = (s: (typeof list)[number]) => s.duration > sm.budgetNs! && gapOverlap(model, s.start, s.end) > 0.5 * (s.duration - sm.budgetNs!);
+    const observedWorst = worst.filter((s) => !gapMiss(s));
+    const wAll = worst[0];
+    const w = observedWorst[0] && observedWorst[0].duration > sm.budgetNs ? observedWorst[0] : wAll;
     const t = model.threads.get(sm.thread);
     // During the worst instance, how long was the span thread READY (preempted / waiting for CPU)?
     let readyInWorst = 0;
@@ -154,10 +158,14 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
       if (BLOCKED_IPC.has(iv.state)) ipcInWorst += ov;
     }
     const inter = interferenceEvidence(sm.thread, w.start, w.end);
-    const severity = sm.violationRate > 0.02 || w.duration > 2 * sm.budgetNs ? 'critical' : 'warning';
+    const severity = sm.violationRate > 0.02 || wAll.duration > 2 * sm.budgetNs ? 'critical' : 'warning';
     const gapInWorst = gapOverlap(model, w.start, w.end);
     const violating = list.filter((s) => s.duration > sm.budgetNs!);
-    const inGap = violating.filter((s) => gapOverlap(model, s.start, s.end) > 0.5 * (s.duration - sm.budgetNs!)).length;
+    const inGap = violating.filter(gapMiss).length;
+    const lead =
+      w === wAll
+        ? `Worst instance took ${fmtNs(w.duration)} (${(w.duration / sm.budgetNs).toFixed(2)}× budget) on ${label(sm.thread)}.`
+        : `Worst instance took ${fmtNs(wAll.duration)}, but most of its overrun lies in unobserved time. The worst observed miss took ${fmtNs(w.duration)} (${(w.duration / sm.budgetNs).toFixed(2)}× budget) on ${label(sm.thread)}.`;
     const gapNote = inGap
       ? ` ${inGap} of the ${violating.length} misses overlap silent gaps in the trace, where no CPU recorded any event; that time was not observed and cannot be attributed to a thread.`
       : '';
@@ -167,16 +175,19 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
         ? `The thread was READY (runnable but not on a CPU) for ${fmtNs(readyInWorst)} of that instance — CPU contention, not slow code. ${inter.top ? `Largest co-runner: ${label(inter.top)}.` : ''}`
         : ipcInWorst > 0.2 * w.duration
           ? `The thread spent ${fmtNs(ipcInWorst)} SEND/REPLY-blocked inside that instance — the IPC server path is the main contributor.`
-          : `Most of the instance was spent RUNNING; the work itself got longer.`;
+          : `Most of the instance was spent RUNNING; the work itself got longer.${
+              model.gaps.length ? ` This trace has silent gaps, so RUNNING time may also include hypervisor stalls shorter than ${fmtNs(GAP_NS)}.` : ''
+            }`;
     add({
       rule: 'timing-budget',
       severity,
       title: `"${sm.name}" exceeded its ${fmtNs(sm.budgetNs)} budget ${sm.violations}× (${(sm.violationRate * 100).toFixed(1)}%)`,
-      summary: `Worst instance took ${fmtNs(w.duration)} (${(w.duration / sm.budgetNs).toFixed(2)}× budget) on ${label(sm.thread)}. ${cause}${gapNote}`,
+      summary: `${lead} ${cause}${gapNote}`,
       subjects: [sm.thread],
       evidence: [
-        ...worst.slice(0, 3).map((s) => ({ label: `span instance ${fmtNs(s.duration)}`, start: s.start, end: s.end, thread: s.key, seq: s.beginSeq, value: `${(s.duration / sm.budgetNs!).toFixed(2)}× budget` })),
-        { label: 'READY time inside worst instance', start: w.start, end: w.end, thread: sm.thread, value: fmtNs(readyInWorst) },
+        ...(w === wAll ? worst : observedWorst).slice(0, 3).map((s) => ({ label: `span instance ${fmtNs(s.duration)}`, start: s.start, end: s.end, thread: s.key, seq: s.beginSeq, value: `${(s.duration / sm.budgetNs!).toFixed(2)}× budget` })),
+        ...(w === wAll ? [] : [{ label: `worst instance ${fmtNs(wAll.duration)}, mostly unobserved`, start: wAll.start, end: wAll.end, thread: wAll.key, seq: wAll.beginSeq, value: `${fmtNs(gapOverlap(model, wAll.start, wAll.end))} in gaps` }]),
+        { label: w === wAll ? 'READY time inside worst instance' : 'READY time inside worst observed miss', start: w.start, end: w.end, thread: sm.thread, value: fmtNs(readyInWorst) },
         ...(gapInWorst > 0 ? [{ label: 'unobserved (silent gap) inside worst instance', start: w.start, end: w.end, value: fmtNs(gapInWorst) }] : []),
         ...inter.ev,
       ],
@@ -186,10 +197,17 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
           ? 'Span durations are exact, but most misses overlap silent gaps, so their cause is outside what the trace observed.'
           : 'Span begin/end come from explicit probe events on the same thread; durations are exact to the trace clock.',
       nextSteps: [
-        readyInWorst > ipcInWorst ? `Check priorities: is anything at or above prio ${t?.prio ?? '?'} sharing these CPUs? Consider runmask/affinity or adjusting the co-runner priority.` : 'Profile the code path between the probe markers.',
+        // The first step follows the cause stated in the summary, so the two never disagree.
+        gapInWorst > 0.5 * w.duration
+          ? 'Capture again on real hardware or a VM with dedicated cores, so the delay falls in observed time.'
+          : readyInWorst > ipcInWorst && readyInWorst > 0.2 * w.duration
+            ? `Check priorities: is anything at or above prio ${t?.prio ?? '?'} sharing these CPUs? Consider runmask/affinity or adjusting the co-runner priority.`
+            : ipcInWorst > 0.2 * w.duration
+              ? 'Follow the SEND/REPLY chain: time the server thread that replies to this one.'
+              : 'Profile the code path between the probe markers.',
         'Re-run with `instant compare` against a known-good baseline to confirm when this appeared.',
       ],
-      metrics: { budgetNs: sm.budgetNs, violations: sm.violations, worstNs: w.duration, p99Ns: sm.stats.p99, readyInWorstNs: readyInWorst, missesInGaps: inGap },
+      metrics: { budgetNs: sm.budgetNs, violations: sm.violations, worstNs: wAll.duration, worstObservedNs: w.duration, p99Ns: sm.stats.p99, readyInWorstNs: readyInWorst, missesInGaps: inGap },
     });
   }
 

@@ -12,7 +12,7 @@ export interface ThreadMetrics { key: string; label: string; pid: number; tid: n
 export interface SpanMetrics { name: string; thread: string; stats: Stats; budgetNs: number | null; violations: number; violationRate: number; periodJitter: Stats | null }
 export interface CpuMetrics { cpu: number; busyPct: number; peakWindowPct: number; peakWindowStart: number; switches: number }
 export interface Analysis {
-  meta: { provenance: Provenance; note: string | null; sysname: string | null; cpuCount: number; durationNs: number; eventCount: number; threadCount: number; cyclesPerSec: number | null };
+  meta: { provenance: Provenance; note: string | null; sysname: string | null; cpuCount: number; durationNs: number; eventCount: number; threadCount: number; cyclesPerSec: number | null; silentNs: number };
   threads: ThreadMetrics[]; cpus: CpuMetrics[]; spans: SpanMetrics[];
   interrupts: { vector: string; count: number; ratePerSec: number; duration: Stats }[];
   kernelCalls: { call: string; count: number; duration: Stats }[];
@@ -23,7 +23,7 @@ export interface Analysis {
 }
 export interface TraceSummary {
   id: string; name: string; provenance: Provenance; createdAt: string; bytes: number; durationNs: number; eventCount: number;
-  cpuCount: number; threadCount: number; healthScore: number; findings: { critical: number; warning: number; info: number };
+  cpuCount: number; threadCount: number; healthScore: number; silentNs: number; findings: { critical: number; warning: number; info: number };
 }
 export interface TimelineData {
   start: number; end: number;
@@ -31,8 +31,10 @@ export interface TimelineData {
   cpus: { cpu: number; segs: [number, number, string][] }[];
   interrupts: [number, number, number, string][];
   spans: { name: string; key: string; start: number; end: number }[];
+  /** Unobserved stretches (no events on any CPU) inside the window. */
+  gaps: [number, number][];
 }
-export interface SpanInstances { start: number; end: number; groups: { name: string; thread: string; budgetNs: number | null; items: [number, number][] }[] }
+export interface SpanInstances { start: number; end: number; groups: { name: string; thread: string; budgetNs: number | null; items: [number, number][] }[]; gaps: [number, number][] }
 export interface MetricDelta { subject: string; metric: string; baseline: number; candidate: number; delta: number; ratio: number | null; unit: 'ns' | '%' | 'count' | 'ratio'; regression: boolean; improvement: boolean }
 export interface Comparison { verdict: 'pass' | 'fail'; regressions: MetricDelta[]; improvements: MetricDelta[]; deltas: MetricDelta[]; newFindings: string[]; resolvedFindings: string[]; healthScore: { baseline: number; candidate: number }; summary: string }
 

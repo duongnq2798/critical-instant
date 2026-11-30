@@ -26,6 +26,7 @@ ENV NODE_ENV=production \
 COPY --from=build /app/packages/trace-engine/src packages/trace-engine/src
 COPY --from=build /app/apps/api/src apps/api/src
 COPY --from=build /app/apps/web/dist apps/web/dist
+COPY --from=build /app/examples/traces/*.gz examples/traces/
 COPY --from=build /app/package.json ./
 RUN mkdir -p /data && chown node:node /data
 USER node

@@ -8,6 +8,8 @@ export interface TimelineData {
   cpus: { cpu: number; segs: [number, number, string][] }[];
   interrupts: [number, number, number, string][];
   spans: { name: string; key: string; start: number; end: number }[];
+  /** Unobserved stretches (no events on any CPU) clipped to the window. */
+  gaps: [number, number][];
 }
 
 /**
@@ -38,5 +40,6 @@ export function timelineWindow(model: TraceModel, a = model.start, b = model.end
   }));
   const interrupts = model.interrupts.filter((i) => i.end >= a && i.start <= b).map((i) => [i.start, i.end, i.cpu, i.vector] as [number, number, number, string]);
   const spans = model.spans.filter((s) => s.end >= a && s.start <= b).map((s) => ({ name: s.name, key: s.key, start: s.start, end: s.end }));
-  return { start: a, end: b, lanes, cpus, interrupts, spans };
+  const gaps = model.gaps.filter((g) => g.end >= a && g.start <= b).map((g) => [Math.max(a, g.start), Math.min(b, g.end)] as [number, number]);
+  return { start: a, end: b, lanes, cpus, interrupts, spans, gaps };
 }
