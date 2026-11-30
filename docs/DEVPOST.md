@@ -1,0 +1,104 @@
+# Devpost submission text
+
+Source for the fields of the Devpost project page. Every number here comes from the committed traces and evidence files; re-check them with the commands in [evidence/QNX_CAPTURE.md](evidence/QNX_CAPTURE.md) before pasting.
+
+## Project name
+
+Critical Instant
+
+## Elevator pitch (≤ 200 characters)
+
+Turns a QNX 8.0 kernel trace into evidence: which deadline was missed, which thread caused it, the exact trace window that proves it, and where the trace could not see.
+
+## Category
+
+Developer Tooling & Host Tools
+
+## Built with
+
+`qnx` · `c` · `qcc` · `tracelogger` · `typescript` · `node.js` · `react` · `vite` · `canvas` · `model-context-protocol`
+
+## "Try it out" links
+
+- https://github.com/duongnq2798/critical-instant
+
+## About the project (paste below this line)
+
+---
+
+## Inspiration
+
+Real-time systems fail in time, not in logic. When a 1 kHz control loop misses its deadline, the bug is rarely in the loop. Usually a higher-priority thread, an interrupt burst or a slow message-passing server is in the way. QNX already records all of this in its kernel trace. The hard part is reading tens of thousands of events to link one late cycle to its cause.
+
+Real-time theory has a name for the worst moment a task can face: the **critical instant** (Liu & Layland, 1973). It is the moment a task is released together with every higher-priority task. We wanted a tool that finds those moments in a real trace and shows them to you.
+
+## What it does
+
+You wrap a deadline-bound code path in two probe macros, capture with the stock `tracelogger`, and run `instant analyze`:
+
+```c
+#include "instant_probe.h"
+INSTANT_BUDGET("control_cycle", 400);      // µs
+INSTANT_BEGIN("control_cycle"); do_control(); INSTANT_END("control_cycle");
+```
+
+Critical Instant then:
+
+- **Measures every instance against its budget.** The probes are `TraceEvent(_NTO_TRACE_INSERTUSRSTREVENT, …)` user events, so the timing comes from the kernel's own clock.
+- **Explains each miss.** For the worst miss it splits the time into RUNNING, READY (runnable but no CPU) and SEND/REPLY-blocked, and lists who ran on which CPU in that window. Every claim links to the exact trace window.
+- **Runs 9 rules:** timing budget, scheduling latency, priority anomaly, starvation, IPC blocking, interrupt latency, CPU saturation, release jitter, and **trace gaps** (see below).
+- **Gates CI.** `instant compare baseline.txt candidate.txt` matches threads across boots and exits with code 1 on a timing regression.
+- **Shows it all in a web workspace.** It has a budget line (one bar per instance against the budget), a zoomable timeline of thread states, CPUs and interrupts, per-thread latency, and the regression gate.
+- **Answers AI assistants** through a read-only MCP server and a Claude Code skill.
+
+Every finding states its confidence and why. Every screen and report labels where the trace came from: **QNX capture** or **synthetic**.
+
+## How we built it
+
+- **On the target (C, QNX 8.0):** `instant_probe.h` and a demo workload. It has a 1 kHz, priority-50 control loop with a 400 µs budget that calls a sensor server with `MsgSend` every cycle (`ChannelCreate`/`MsgReceive`/`MsgReply`), plus optional priority-55 load threads that cause a regression. It builds with `qcc` from SDP 8.0 for x86_64 and aarch64le with 0 warnings under `-Wall -Wextra`.
+- **On the host (TypeScript, Node ≥ 22):**
+  - a `traceprinter` parser (multi-line parameters, 32/64-bit cycle counters, header keys);
+  - a thread-state model rebuilt from `THREAD` events;
+  - the rules engine, the regression diff, Markdown reports, an HTTP API and an MCP server.
+- **Web (React + Vite):** a canvas timeline that renders the full 97,744-event regression capture, and an SVG budget line computed entirely from the trace.
+- **Real target:** we installed QNX SDP 8.0 and built a QNX 8.0 x86_64 image with `mkqnximage`. We booted it in VirtualBox and captured two 4-second traces with the instrumented kernel. Both are committed to the repo and load in the web app.
+
+## Challenges we ran into
+
+**Real traces didn't match the docs.** The engine was first written from the QNX documentation and from synthetic traces. The first real QNX 8.0 capture exposed three differences:
+
+1. Thread names arrive as `PROCESS:PROCTHREAD_NAME`.
+2. Probe strings are quoted: `STR:"INST|B|control_cycle", d0:…`.
+3. Interrupts are single `INTERRUPT:INT_DELIVER` events, not entry/exit pairs.
+
+All three are fixed and pinned by a test that uses an excerpt of the real trace.
+
+**Time the trace never saw.** In the baseline capture, **118 stretches of at least 5 ms had no event on any CPU, adding up to 2.26 s of 4.06 s**. A running QNX system is never that quiet: the hypervisor had descheduled the VM. A naive tool would blame whatever thread was RUNNING across the gap. Critical Instant now reports this as a first-class finding (`trace-gaps`), draws those stretches as a hatched "unobserved" band, and lowers its confidence in any timing finding that overlaps them. When the worst miss falls in a gap, it explains the worst *observed* miss instead.
+
+## Accomplishments that we're proud of
+
+On the real QNX 8.0 captures:
+
+- `instant compare baseline regression` → **FAIL, exit code 1, 19 regressions**:
+  - `control_cycle` budget violation rate: 7.0 % → 14.1 %;
+  - sensor thread READY latency p99: 180.7 µs → 2.80 ms.
+- Regression run: of 416 budget misses, 9 overlap silent gaps and are reported as unobserved. The worst instance (106.14 ms) is one of them. The worst observed miss (4.94 ms) is shown with its state breakdown and the threads that ran beside it.
+- The tool says what it does not know, instead of inventing a cause.
+
+## What we learned
+
+- Kernel traces are ground truth only for the time they cover. Measuring the coverage is part of the analysis.
+- On a VM, absolute timings mostly measure the hypervisor. These traces prove that capture → analysis works on real QNX output. They do not measure QNX's real-time performance.
+- QNX's message passing makes causes traceable: a REPLY-blocked client points straight at the server it waits on.
+
+## What's next for Critical Instant
+
+- Capture on real hardware (Raspberry Pi 4/5) or a VM with dedicated cores, where timings reflect QNX itself.
+- Follow SEND/REPLY chains across processes, so a miss is traced back to the server thread that caused it.
+- Live streaming from `tracelogger` to the workspace during a run.
+- A codelab: from first probe to a failing CI gate in 15 minutes.
+
+## Honesty notes
+
+- The demo traces named `Synthetic · …` are generated by Critical Instant's own scheduler simulator and are labelled as such everywhere.
+- The two `QNX 8.0 capture · …` traces were recorded on QNX 8.0 in VirtualBox on Windows with Hyper-V; see [evidence](evidence/QNX_CAPTURE.md) for commands and sha256 values.

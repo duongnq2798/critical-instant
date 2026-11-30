@@ -47,7 +47,7 @@ Critical Instant does that reading deterministically:
 
 | Piece | Path | Status |
 |---|---|---|
-| Trace engine — traceprinter parser, thread-state model, 8 analysis rules, regression diff, reports | [`packages/trace-engine`](packages/trace-engine) | ✅ tested |
+| Trace engine — traceprinter parser, thread-state model, 9 analysis rules, regression diff, reports | [`packages/trace-engine`](packages/trace-engine) | ✅ tested |
 | CLI — `analyze`, `report`, `compare` (CI gate), `sample`, `doctor`, `serve` | [`packages/cli`](packages/cli) | ✅ |
 | Web workspace — diagnostics, budget line, timeline explorer, threads, regression gate, library | [`apps/web`](apps/web) | ✅ |
 | HTTP API (local, optional bearer token) | [`apps/api`](apps/api) | ✅ tested |
@@ -61,7 +61,7 @@ Requires Node.js ≥ 22.18 (runs TypeScript directly, no build step) and pnpm.
 
 ```sh
 pnpm install
-pnpm test                         # 14 tests: parser, engine, API, MCP
+pnpm test                         # 15 tests: parser (incl. a real QNX 8.0 trace), engine, API, MCP
 node packages/cli/src/main.ts sample            # writes examples/traces/synthetic-*.txt
 node packages/cli/src/main.ts analyze examples/traces/synthetic-regression.txt
 pnpm build:web && pnpm api        # open http://127.0.0.1:8787
@@ -91,7 +91,7 @@ Full walkthrough including the demo workload (`ChannelCreate`/`MsgSend`/`MsgRece
 - **Thread states:** THREAD class events (`THRUNNING`, `THREADY`, `THSEND`, `THREPLY`, `THRECEIVE`, `THMUTEX`, …) are reconstructed into per-thread intervals.
 - **Message passing:** SEND/REPLY/RECEIVE-blocked states model QNX synchronous IPC; the demo workload uses `MsgSend`/`MsgReceive`/`MsgReply`.
 - **User events:** `TraceEvent(_NTO_TRACE_INSERTUSRSTREVENT, …)` carries span markers — no special ability required to insert them.
-- **Interrupts and kernel calls:** `INT_ENTR`/`INT_EXIT` and `KER_CALL`/`KER_EXIT` pairs.
+- **Interrupts and kernel calls:** `INT_ENTR`/`INT_EXIT` pairs and QNX 8.0's single `INT_DELIVER` events; `KER_CALL`/`KER_EXIT` pairs.
 
 Details and every verified source: [docs/QNX_INTEGRATION.md](docs/QNX_INTEGRATION.md).
 
