@@ -123,6 +123,8 @@ export interface TraceModel {
   budgets: Map<string, number>; // span name -> budget ns
   interrupts: InterruptInstance[];
   kernelCalls: KernelCallInstance[];
+  /** Stretches with no events on any CPU (unobserved time), sorted by start. */
+  gaps: { start: number; end: number }[];
   assumptions: string[];
 }
 
@@ -207,6 +209,8 @@ export interface Analysis {
     eventCount: number;
     threadCount: number;
     cyclesPerSec: number | null;
+    /** Total ns of the trace inside silent gaps (no events on any CPU). */
+    silentNs: number;
   };
   threads: ThreadMetrics[];
   cpus: CpuMetrics[];

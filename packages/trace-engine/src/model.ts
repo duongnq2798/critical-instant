@@ -7,7 +7,8 @@ import type { InterruptInstance, Interval, KernelCallInstance, ParsedTrace, RunS
  *   INST|E|<span>            span end on the calling thread
  *   INST|BUDGET|<span>|<us>  declare a timing budget in microseconds
  */
-const MARKER_RE = /INST\|(B|E|BUDGET)\|([^|\s]+)(?:\|(\d+(?:\.\d+)?))?/;
+// Real traceprinter output quotes the string: STR:"INST|B|name", d0:0x…  — so stop names at quotes/commas.
+const MARKER_RE = /INST\|(B|E|BUDGET)\|([^|\s",]+)(?:\|(\d+(?:\.\d+)?))?/;
 
 export function threadKey(pid: number, tid: number): string {
   return `${pid}:${tid}`;
@@ -17,6 +18,20 @@ function num(v: string | undefined): number | null {
   if (v === undefined || v === '') return null;
   const n = v.startsWith('0x') ? parseInt(v.slice(2), 16) : Number(v);
   return Number.isFinite(n) ? n : null;
+}
+
+/** Event-free stretch treated as unobserved time. */
+export const GAP_NS = 5_000_000;
+
+/** Total overlap (ns) between [a, b] and the model's silent gaps. */
+export function gapOverlap(model: TraceModel, a: number, b: number): number {
+  let ns = 0;
+  for (const g of model.gaps) {
+    if (g.end <= a) continue;
+    if (g.start >= b) break;
+    ns += Math.min(b, g.end) - Math.max(a, g.start);
+  }
+  return ns;
 }
 
 export function buildModel(trace: ParsedTrace): TraceModel {
@@ -53,6 +68,12 @@ export function buildModel(trace: ParsedTrace): TraceModel {
     const pid = num(e.args['pid']);
     const tid = num(e.args['tid']);
 
+    // PROCESS:PROCTHREAD_NAME carries pid + tid + name and names a *thread* (seen in real QNX 8.0 traces).
+    if (e.cls === 'PROCESS' && e.ev === 'PROCTHREAD_NAME' && pid !== null && tid !== null && e.args['name']) {
+      getThread(pid, tid).name = e.args['name'];
+      continue;
+    }
+
     if (e.cls === 'PROCESS' && pid !== null && e.args['name']) {
       procNames.set(pid, e.args['name']);
       for (const t of threads.values()) if (t.pid === pid) t.process = e.args['name'];
@@ -79,6 +100,13 @@ export function buildModel(trace: ParsedTrace): TraceModel {
         current.set(t.key, { state, start: e.t, end: end, cpu: e.cpu, open: true, seq: e.seq });
         if (state === 'RUNNING') running[e.cpu] = t.key;
       }
+      continue;
+    }
+
+    // QNX 8.0 records interrupt delivery as a single INTERRUPT:INT_DELIVER event (intr_id:0x…(dec)).
+    if (e.cls === 'INTERRUPT' && e.ev === 'INT_DELIVER') {
+      const vector = (e.args['intr_id'] ?? e.text ?? '?').replace(/\(.*$/, '');
+      interrupts.push({ cpu: e.cpu, vector, start: e.t, end: e.t });
       continue;
     }
 
@@ -158,7 +186,15 @@ export function buildModel(trace: ParsedTrace): TraceModel {
 
   if (!trace.header.cpuCount) assumptions.push(`CPU count not in header; inferred ${cpuCount} from events.`);
 
-  return { start, end, duration: end - start, cpuCount, threads, runByCpu, spans, budgets, interrupts, kernelCalls, assumptions };
+  // Silent gaps: stretches with no event on any CPU. A busy system emits events continuously
+  // (clock interrupts, scheduling), so a long silence means the trace did not observe that time:
+  // a virtual machine descheduled by its hypervisor, or lost trace buffers.
+  const gaps: { start: number; end: number }[] = [];
+  for (let i = 1; i < events.length; i++) {
+    if (events[i].t - events[i - 1].t >= GAP_NS) gaps.push({ start: events[i - 1].t, end: events[i].t });
+  }
+
+  return { start, end, duration: end - start, cpuCount, threads, runByCpu, spans, budgets, interrupts, kernelCalls, gaps, assumptions };
 }
 
 /** Threads (non-idle) that ran on any CPU during [a, b], with overlap time. */

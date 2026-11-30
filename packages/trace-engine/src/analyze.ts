@@ -1,4 +1,4 @@
-import { buildModel, threadLabel, whoRan } from './model.ts';
+import { buildModel, gapOverlap, GAP_NS, threadLabel, whoRan } from './model.ts';
 import { fmtNs, stats } from './stats.ts';
 import type { Analysis, AnalyzeOptions, CpuMetrics, Evidence, Finding, ParsedTrace, SpanMetrics, ThreadMetrics, TraceModel } from './types.ts';
 
@@ -155,8 +155,15 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
     }
     const inter = interferenceEvidence(sm.thread, w.start, w.end);
     const severity = sm.violationRate > 0.02 || w.duration > 2 * sm.budgetNs ? 'critical' : 'warning';
-    const cause =
-      readyInWorst > ipcInWorst && readyInWorst > 0.2 * w.duration
+    const gapInWorst = gapOverlap(model, w.start, w.end);
+    const violating = list.filter((s) => s.duration > sm.budgetNs!);
+    const inGap = violating.filter((s) => gapOverlap(model, s.start, s.end) > 0.5 * (s.duration - sm.budgetNs!)).length;
+    const gapNote = inGap
+      ? ` ${inGap} of the ${violating.length} misses overlap silent gaps in the trace, where no CPU recorded any event; that time was not observed and cannot be attributed to a thread.`
+      : '';
+    const cause = gapInWorst > 0.5 * w.duration
+      ? `${fmtNs(gapInWorst)} of that instance falls inside a silent gap in the trace (no events on any CPU), so the trace did not observe what delayed it, which is typical of a hypervisor descheduling a virtual machine, or of lost trace buffers.`
+      : readyInWorst > ipcInWorst && readyInWorst > 0.2 * w.duration
         ? `The thread was READY (runnable but not on a CPU) for ${fmtNs(readyInWorst)} of that instance — CPU contention, not slow code. ${inter.top ? `Largest co-runner: ${label(inter.top)}.` : ''}`
         : ipcInWorst > 0.2 * w.duration
           ? `The thread spent ${fmtNs(ipcInWorst)} SEND/REPLY-blocked inside that instance — the IPC server path is the main contributor.`
@@ -165,20 +172,24 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
       rule: 'timing-budget',
       severity,
       title: `"${sm.name}" exceeded its ${fmtNs(sm.budgetNs)} budget ${sm.violations}× (${(sm.violationRate * 100).toFixed(1)}%)`,
-      summary: `Worst instance took ${fmtNs(w.duration)} (${(w.duration / sm.budgetNs).toFixed(2)}× budget) on ${label(sm.thread)}. ${cause}`,
+      summary: `Worst instance took ${fmtNs(w.duration)} (${(w.duration / sm.budgetNs).toFixed(2)}× budget) on ${label(sm.thread)}. ${cause}${gapNote}`,
       subjects: [sm.thread],
       evidence: [
         ...worst.slice(0, 3).map((s) => ({ label: `span instance ${fmtNs(s.duration)}`, start: s.start, end: s.end, thread: s.key, seq: s.beginSeq, value: `${(s.duration / sm.budgetNs!).toFixed(2)}× budget` })),
         { label: 'READY time inside worst instance', start: w.start, end: w.end, thread: sm.thread, value: fmtNs(readyInWorst) },
+        ...(gapInWorst > 0 ? [{ label: 'unobserved (silent gap) inside worst instance', start: w.start, end: w.end, value: fmtNs(gapInWorst) }] : []),
         ...inter.ev,
       ],
-      confidence: 0.95,
-      confidenceRationale: 'Span begin/end come from explicit probe events on the same thread; durations are exact to the trace clock.',
+      confidence: inGap > violating.length / 2 ? 0.6 : 0.95,
+      confidenceRationale:
+        inGap > violating.length / 2
+          ? 'Span durations are exact, but most misses overlap silent gaps, so their cause is outside what the trace observed.'
+          : 'Span begin/end come from explicit probe events on the same thread; durations are exact to the trace clock.',
       nextSteps: [
         readyInWorst > ipcInWorst ? `Check priorities: is anything at or above prio ${t?.prio ?? '?'} sharing these CPUs? Consider runmask/affinity or adjusting the co-runner priority.` : 'Profile the code path between the probe markers.',
         'Re-run with `instant compare` against a known-good baseline to confirm when this appeared.',
       ],
-      metrics: { budgetNs: sm.budgetNs, violations: sm.violations, worstNs: w.duration, p99Ns: sm.stats.p99, readyInWorstNs: readyInWorst },
+      metrics: { budgetNs: sm.budgetNs, violations: sm.violations, worstNs: w.duration, p99Ns: sm.stats.p99, readyInWorstNs: readyInWorst, missesInGaps: inGap },
     });
   }
 
@@ -205,17 +216,25 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
       return lower.length ? lower : null;
     })();
     const important = spanThreads.has(tm.key) || medianPrio == null || (tm.prio ?? 0) >= medianPrio;
+    const wGap = gapOverlap(model, w.start, w.end);
+    const unobserved = wGap > 0.5 * (w.end - w.start);
     add({
       rule: 'scheduling-latency',
       severity: !important ? 'info' : tm.readyLatency.p99 >= latencyThr * 2.5 ? 'critical' : 'warning',
       title: `${tm.label} waits up to ${fmtNs(tm.readyLatency.max)} for a CPU`,
       summary: `READY→RUNNING latency p99 ${fmtNs(tm.readyLatency.p99)}, p50 ${fmtNs(tm.readyLatency.p50)} over ${tm.readyLatency.count} wakeups (threshold ${fmtNs(latencyThr)}). ${
         inter.higherPrio ? 'During the worst wait, equal-or-higher-priority threads held the CPUs — this is priority-correct preemption, so the fix is in priority assignment or CPU partitioning.' : ''
-      }${lowerPrioRan ? ` Lower-priority thread(s) ran during the worst wait (${lowerPrioRan.map((r) => label(r.key)).join(', ')}) — check runmask/affinity or inheritance effects.` : ''}`,
+      }${lowerPrioRan ? ` Lower-priority thread(s) ran during the worst wait (${lowerPrioRan.map((r) => label(r.key)).join(', ')}) — check runmask/affinity or inheritance effects.` : ''}${
+        unobserved ? ` ${fmtNs(wGap)} of the worst wait lies inside a silent gap in the trace, so that part was not observed.` : ''
+      }`,
       subjects: [tm.key],
       evidence: [{ label: 'longest READY interval', start: w.start, end: w.end, thread: tm.key, cpu: w.cpu, seq: w.seq, value: fmtNs(w.end - w.start) }, ...inter.ev],
-      confidence: t.prio != null ? 0.9 : 0.75,
-      confidenceRationale: t.prio != null ? 'Derived from THREAD state transitions with priority data.' : 'Derived from THREAD state transitions; no priority data, so causes are inferred from co-runners only.',
+      confidence: unobserved ? 0.5 : t.prio != null ? 0.9 : 0.75,
+      confidenceRationale: unobserved
+        ? 'The worst wait mostly overlaps unobserved time (silent gap): the latency is real on the trace clock, but its cause is not in the trace.'
+        : t.prio != null
+          ? 'Derived from THREAD state transitions with priority data.'
+          : 'Derived from THREAD state transitions; no priority data, so causes are inferred from co-runners only.',
       nextSteps: ['Open the worst READY interval in the timeline and inspect the CPUs.', 'If the co-runner is higher priority by design, consider adaptive partitioning or moving it to another CPU via runmask.'],
       metrics: { p50Ns: tm.readyLatency.p50, p99Ns: tm.readyLatency.p99, maxNs: tm.readyLatency.max, wakeups: tm.readyLatency.count },
     });
@@ -335,6 +354,29 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
     });
   }
 
+  // Rule: silent gaps (unobserved time). Reported first-class because every timing finding
+  // that overlaps a gap describes time the trace did not see.
+  const silentNs = model.gaps.reduce((s, g) => s + (g.end - g.start), 0);
+  if (model.gaps.length && silentNs > 0.01 * dur) {
+    const top = [...model.gaps].sort((a, b) => b.end - b.start - (a.end - a.start));
+    const share = silentNs / dur;
+    add({
+      rule: 'trace-gaps',
+      severity: share > 0.1 ? 'critical' : 'warning',
+      title: `${(share * 100).toFixed(0)}% of the trace is unobserved: ${model.gaps.length} silent gaps up to ${fmtNs(top[0].end - top[0].start)}`,
+      summary: `For ${fmtNs(silentNs)} of ${fmtNs(dur)} no CPU recorded any event, not even clock interrupts or scheduling. A running QNX system is never that quiet, so either the target was not executing (a virtual machine descheduled by its hypervisor) or trace buffers were lost. Timing findings that overlap these gaps are flagged and down-weighted.`,
+      subjects: [],
+      evidence: top.slice(0, 5).map((g) => ({ label: 'silent gap', start: g.start, end: g.end, value: fmtNs(g.end - g.start) })),
+      confidence: 0.9,
+      confidenceRationale: `Gap = no event on any CPU for at least ${fmtNs(GAP_NS)}, measured directly on the trace clock.`,
+      nextSteps: [
+        'On a VM: measure timing on real hardware, or give the VM dedicated cores; hypervisor scheduling dominates these numbers.',
+        'On hardware: raise the tracelogger buffer count (-n) or enable fewer event classes to avoid dropped buffers.',
+      ],
+      metrics: { silentNs, gaps: model.gaps.length, share },
+    });
+  }
+
   const sevOrder = { critical: 0, warning: 1, info: 2 } as const;
   findings.sort((a, b) => sevOrder[a.severity] - sevOrder[b.severity] || b.confidence - a.confidence);
   findings.forEach((f, i) => (f.id = `F${String(i + 1).padStart(3, '0')}`));
@@ -354,6 +396,7 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
         eventCount: trace.events.length,
         threadCount: model.threads.size,
         cyclesPerSec: trace.header.cyclesPerSec,
+        silentNs: model.gaps.reduce((s, g) => s + (g.end - g.start), 0),
       },
       threads,
       cpus,

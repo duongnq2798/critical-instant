@@ -7,7 +7,7 @@
 #   instant-capture.sh <name> <seconds> [command ...]
 #   instant-capture.sh baseline 3 /tmp/instant-demo -d 3
 #
-# Output: /tmp/<name>.kev and /tmp/<name>.txt
+# Output: $INSTANT_OUT/<name>.kev and .txt (default /tmp)
 #
 # tracelogger options used (QNX SDP 8.0 docs):
 #   -s <seconds>  log for a duration
@@ -19,8 +19,10 @@ NAME=${1:?usage: instant-capture.sh <name> <seconds> [command ...]}
 SECS=${2:?seconds required}
 shift 2
 
-KEV=/tmp/${NAME}.kev
-TXT=/tmp/${NAME}.txt
+# Output directory; use INSTANT_OUT=/dev/shmem when the data partition is small.
+OUT=${INSTANT_OUT:-/tmp}
+KEV=${OUT}/${NAME}.kev
+TXT=${OUT}/${NAME}.txt
 
 echo "[instant] starting tracelogger for ${SECS}s -> ${KEV}"
 tracelogger -s "${SECS}" -w -f "${KEV}" &

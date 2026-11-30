@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { analyzeTrace, compareAnalyses, parseArgs, parseTraceText, renderMarkdownReport, simulate, SCENARIOS, timelineWindow, buildModel } from '../src/index.ts';
 
@@ -97,6 +98,27 @@ test('baseline scenario is healthy; regression is caught with root cause', () =>
   assert.ok(cmp.regressions.some((r) => r.subject === 'span control_cycle' && r.metric === 'p99'));
   const same = compareAnalyses(base, base);
   assert.equal(same.verdict, 'pass');
+});
+
+test('real QNX 8.0 trace: thread names, quoted probe strings, INT_DELIVER, silent gaps', () => {
+  const txt = readFileSync(new URL('../../../examples/traces/qnx80-vbox-excerpt.txt', import.meta.url), 'utf8');
+  const p = parseTraceText(txt);
+  assert.equal(p.header.sysname, 'QNX');
+  assert.equal(p.header.cpuCount, 2);
+  const { analysis, model } = analyzeTrace(p);
+  // PROCESS:PROCTHREAD_NAME names threads, not processes.
+  const names = [...model.threads.values()].filter((t) => t.process?.endsWith('instant-demo')).map((t) => t.name).sort();
+  assert.deepEqual(names.filter(Boolean), ['control', 'load1', 'load2', 'sensor']);
+  // STR:"INST|B|control_cycle", d0:… must yield a clean span name and the declared budget.
+  const span = analysis.spans.find((s) => s.name === 'control_cycle');
+  assert.ok(span, 'control_cycle span parsed from quoted USREVENT strings');
+  assert.equal(span!.budgetNs, 400_000);
+  assert.ok(!analysis.spans.some((s) => /["',]/.test(s.name)));
+  // QNX 8.0 interrupt delivery events are counted.
+  assert.ok(analysis.interrupts.length > 0);
+  // The VM was descheduled for long stretches; that must be reported, not blamed on a thread.
+  const gaps = analysis.findings.find((f) => f.rule === 'trace-gaps');
+  assert.ok(gaps && analysis.meta.silentNs > 0.5 * analysis.meta.durationNs);
 });
 
 test('simulator is deterministic', () => {

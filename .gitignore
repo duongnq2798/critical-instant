@@ -8,3 +8,4 @@ runtime/qnx-agent/build/
 .DS_Store
 scratch/
 .data-demo/
+.vm/
