@@ -1,0 +1,14 @@
+export * from './types.ts';
+export { parseTraceText, parseArgs } from './parse.ts';
+export type { ParseOptions } from './parse.ts';
+export { buildModel, whoRan, threadKey, threadLabel } from './model.ts';
+export { analyzeTrace } from './analyze.ts';
+export type { AnalysisResult } from './analyze.ts';
+export { compareAnalyses } from './compare.ts';
+export type { Comparison, CompareOptions, MetricDelta } from './compare.ts';
+export { renderMarkdownReport, renderComparisonMarkdown } from './report.ts';
+export { stats, fmtNs, histogram } from './stats.ts';
+export { simulate, SCENARIOS } from './synth.ts';
+export type { ScenarioSpec } from './synth.ts';
+export { timelineWindow } from './timeline.ts';
+export type { TimelineData } from './timeline.ts';

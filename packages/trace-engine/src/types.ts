@@ -1,0 +1,231 @@
+/**
+ * Core data model for OBSIDIAN.
+ *
+ * The input is the text emitted by QNX `traceprinter` (default -p format
+ * "t:0x%08c CPU:%02C %-16Z:%-18z" followed by per-class parameters).
+ * Everything downstream is derived deterministically from these events.
+ */
+
+/** Where a trace came from. Shown on every screen; never mixed up. */
+export type Provenance = 'synthetic' | 'imported' | 'live';
+
+export interface TraceHeader {
+  /** Raw TRACE_* header keys as printed by traceprinter (e.g. TRACE_CYCLES_PER_SEC). */
+  fields: Record<string, string>;
+  cyclesPerSec: number | null;
+  cpuCount: number | null;
+  sysname: string | null;
+}
+
+export interface RawEvent {
+  /** Index in file order (stable id used as evidence reference). */
+  seq: number;
+  /** 1-based source line number. */
+  line: number;
+  /** Unwrapped cycle count. */
+  cycles: number;
+  /** Nanoseconds since the first event (derived from cycles/cyclesPerSec). */
+  t: number;
+  cpu: number;
+  /** traceprinter class column, e.g. THREAD, PROCESS, KER_CALL, INT_ENTR, USREVENT. */
+  cls: string;
+  /** traceprinter event column, e.g. THRUNNING, PROCCREATE_NAME, MSG_SENDV. */
+  ev: string;
+  /** key:value parameters (pid, tid, name, prio, ...). */
+  args: Record<string, string>;
+  /** Anything after the event column that was not key:value. */
+  text: string;
+}
+
+export interface Diagnostic {
+  level: 'info' | 'warning' | 'error';
+  code: string;
+  message: string;
+  line?: number;
+}
+
+export interface ParsedTrace {
+  header: TraceHeader;
+  events: RawEvent[];
+  diagnostics: Diagnostic[];
+  provenance: Provenance;
+  /** Free-form note from the file (e.g. synthetic scenario description). */
+  note: string | null;
+  linesRead: number;
+}
+
+/** A thread state as reported by THREAD class events, without the TH prefix. */
+export type ThreadState = string; // RUNNING, READY, SEND, RECEIVE, REPLY, MUTEX, NANOSLEEP, ...
+
+export interface Interval {
+  state: ThreadState;
+  start: number; // ns
+  end: number; // ns
+  cpu: number; // cpu of the event that opened the interval
+  /** true when the interval was still open at end of trace. */
+  open: boolean;
+  /** seq of the event that opened the interval. */
+  seq: number;
+}
+
+export interface ThreadInfo {
+  key: string; // "pid:tid"
+  pid: number;
+  tid: number;
+  process: string | null;
+  name: string | null;
+  prio: number | null;
+  idle: boolean;
+  intervals: Interval[];
+}
+
+export interface RunSlice {
+  key: string;
+  start: number;
+  end: number;
+  cpu: number;
+}
+
+export interface SpanInstance {
+  name: string;
+  key: string;
+  start: number;
+  end: number;
+  duration: number;
+  beginSeq: number;
+  endSeq: number;
+}
+
+export interface InterruptInstance {
+  cpu: number;
+  vector: string;
+  start: number;
+  end: number;
+}
+
+export interface KernelCallInstance {
+  key: string | null;
+  cpu: number;
+  call: string;
+  start: number;
+  end: number;
+}
+
+export interface TraceModel {
+  start: number;
+  end: number;
+  duration: number;
+  cpuCount: number;
+  threads: Map<string, ThreadInfo>;
+  /** RUNNING slices per CPU, sorted by start. */
+  runByCpu: RunSlice[][];
+  spans: SpanInstance[];
+  budgets: Map<string, number>; // span name -> budget ns
+  interrupts: InterruptInstance[];
+  kernelCalls: KernelCallInstance[];
+  assumptions: string[];
+}
+
+export interface Stats {
+  count: number;
+  min: number;
+  max: number;
+  mean: number;
+  p50: number;
+  p95: number;
+  p99: number;
+  total: number;
+}
+
+export type Severity = 'critical' | 'warning' | 'info';
+
+export interface Evidence {
+  label: string;
+  start: number;
+  end?: number;
+  cpu?: number;
+  thread?: string; // pid:tid
+  value?: string;
+  seq?: number;
+}
+
+export interface Finding {
+  id: string;
+  rule: string;
+  severity: Severity;
+  title: string;
+  summary: string;
+  /** Threads this finding is about (pid:tid). */
+  subjects: string[];
+  evidence: Evidence[];
+  confidence: number; // 0..1
+  confidenceRationale: string;
+  nextSteps: string[];
+  metrics: Record<string, number | string>;
+}
+
+export interface ThreadMetrics {
+  key: string;
+  label: string;
+  pid: number;
+  tid: number;
+  prio: number | null;
+  idle: boolean;
+  runNs: number;
+  cpuPct: number; // % of one CPU over the trace
+  readyNs: number;
+  blockedNs: Record<string, number>;
+  switchesIn: number;
+  readyLatency: Stats;
+}
+
+export interface SpanMetrics {
+  name: string;
+  thread: string;
+  stats: Stats;
+  budgetNs: number | null;
+  violations: number;
+  violationRate: number;
+  periodJitter: Stats | null;
+}
+
+export interface CpuMetrics {
+  cpu: number;
+  busyPct: number;
+  peakWindowPct: number;
+  peakWindowStart: number;
+  switches: number;
+}
+
+export interface Analysis {
+  meta: {
+    provenance: Provenance;
+    note: string | null;
+    sysname: string | null;
+    cpuCount: number;
+    durationNs: number;
+    eventCount: number;
+    threadCount: number;
+    cyclesPerSec: number | null;
+  };
+  threads: ThreadMetrics[];
+  cpus: CpuMetrics[];
+  spans: SpanMetrics[];
+  interrupts: { vector: string; count: number; ratePerSec: number; duration: Stats }[];
+  kernelCalls: { call: string; count: number; duration: Stats }[];
+  findings: Finding[];
+  diagnostics: Diagnostic[];
+  assumptions: string[];
+  healthScore: number;
+}
+
+export interface AnalyzeOptions {
+  /** Ready-latency p99 above this raises a finding (ns). Default 200 µs. */
+  latencyThresholdNs?: number;
+  /** Continuous READY above this is reported as starvation (ns). Default 5 ms. */
+  starvationThresholdNs?: number;
+  /** Utilization window for saturation detection (ns). Default 10 ms. */
+  windowNs?: number;
+  /** Budgets supplied from outside the trace, span name -> ns. */
+  budgets?: Record<string, number>;
+}

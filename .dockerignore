@@ -1,0 +1,8 @@
+node_modules
+**/node_modules
+.data
+apps/web/dist
+scratch
+.git
+.claude
+examples/traces/*.txt

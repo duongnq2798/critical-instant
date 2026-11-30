@@ -1,0 +1,79 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createApp } from '../src/server.ts';
+
+async function withServer(opts: { token?: string }, fn: (base: string) => Promise<void>) {
+  const { handler } = createApp({ dataDir: mkdtempSync(join(tmpdir(), 'obs-')), token: opts.token });
+  const srv = createServer((q, r) => void handler(q, r));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const port = (srv.address() as { port: number }).port;
+  try { await fn(`http://127.0.0.1:${port}`); } finally { srv.close(); }
+}
+
+test('lists seeded synthetic samples and serves analysis, timeline, compare', async () => {
+  await withServer({}, async (base) => {
+    const list = await (await fetch(`${base}/api/traces`)).json();
+    assert.equal(list.items.length, 2);
+    assert.ok(list.items.every((t: { provenance: string }) => t.provenance === 'synthetic'));
+    const a = await (await fetch(`${base}/api/traces/sample-regression`)).json();
+    assert.ok(a.analysis.findings.length > 0);
+    const tl = await (await fetch(`${base}/api/traces/sample-regression/timeline?from=0&to=5000000`)).json();
+    assert.ok(tl.lanes.length > 0);
+    const cmp = await (await fetch(`${base}/api/compare?base=sample-baseline&candidate=sample-regression`)).json();
+    assert.equal(cmp.comparison.verdict, 'fail');
+  });
+});
+
+test('upload validation: empty, binary, and valid traces', async () => {
+  await withServer({}, async (base) => {
+    const bad = await fetch(`${base}/api/traces?name=x`, { method: 'POST', body: 'hello' });
+    assert.equal(bad.status, 422);
+    const bin = await fetch(`${base}/api/traces`, { method: 'POST', body: new Uint8Array([0, 1, 2, 0]) });
+    assert.equal(bin.status, 415);
+    const ok = await fetch(`${base}/api/traces?name=doc`, { method: 'POST', body: 't:0x10 CPU:00 THREAD :THRUNNING pid:1 tid:1\nt:0x20 CPU:00 THREAD :THREADY pid:1 tid:1\n' });
+    assert.equal(ok.status, 201);
+    const rec = await ok.json();
+    assert.equal(rec.provenance, 'imported');
+    const del = await fetch(`${base}/api/traces/${rec.id}`, { method: 'DELETE' });
+    assert.equal(del.status, 200);
+    const prot = await fetch(`${base}/api/traces/sample-baseline`, { method: 'DELETE' });
+    assert.equal(prot.status, 403);
+    const missing = await fetch(`${base}/api/traces/nope`);
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).error.code, 'not-found');
+  });
+});
+
+test('bearer token is enforced when configured', async () => {
+  await withServer({ token: 's3cret' }, async (base) => {
+    assert.equal((await fetch(`${base}/api/traces`)).status, 401);
+    assert.equal((await fetch(`${base}/api/traces`, { headers: { authorization: 'Bearer wrong!' } })).status, 401);
+    assert.equal((await fetch(`${base}/api/traces`, { headers: { authorization: 'Bearer s3cret' } })).status, 200);
+    assert.equal((await fetch(`${base}/api/health`)).status, 200);
+  });
+});
+
+test('read-only demo mode blocks writes and rate limit returns 429', async () => {
+  const { handler } = createApp({ dataDir: mkdtempSync(join(tmpdir(), 'obs-')), readOnly: true, rateLimit: 5 });
+  const srv = createServer((q, r) => void handler(q, r));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  try {
+    const h = await (await fetch(`${base}/api/health`)).json();
+    assert.equal(h.readOnly, true);
+    const up = await fetch(`${base}/api/traces`, { method: 'POST', body: 't:0x10 CPU:00 THREAD :THRUNNING pid:1 tid:1\n' });
+    assert.equal(up.status, 403);
+    assert.equal((await up.json()).error.code, 'read-only');
+    const r = await fetch(`${base}/api/traces`);
+    assert.ok(r.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"));
+    let last = 0;
+    for (let i = 0; i < 4; i++) last = (await fetch(`${base}/api/traces`)).status;
+    assert.equal(last, 429);
+  } finally {
+    srv.close();
+  }
+});

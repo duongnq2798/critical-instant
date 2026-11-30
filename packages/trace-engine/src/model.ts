@@ -1,0 +1,197 @@
+import type { InterruptInstance, Interval, KernelCallInstance, ParsedTrace, RunSlice, SpanInstance, ThreadInfo, TraceModel } from './types.ts';
+
+/**
+ * OBSIDIAN user-event protocol (emitted by runtime/qnx-agent/obsidian_probe.h via
+ * TraceEvent(_NTO_TRACE_INSERTUSRSTREVENT, ...)):
+ *   OBS|B|<span>            span begin on the calling thread
+ *   OBS|E|<span>            span end on the calling thread
+ *   OBS|BUDGET|<span>|<us>  declare a timing budget in microseconds
+ */
+const OBS_RE = /OBS\|(B|E|BUDGET)\|([^|\s]+)(?:\|(\d+(?:\.\d+)?))?/;
+
+export function threadKey(pid: number, tid: number): string {
+  return `${pid}:${tid}`;
+}
+
+function num(v: string | undefined): number | null {
+  if (v === undefined || v === '') return null;
+  const n = v.startsWith('0x') ? parseInt(v.slice(2), 16) : Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function buildModel(trace: ParsedTrace): TraceModel {
+  const events = trace.events;
+  const assumptions: string[] = [];
+  const maxCpu = events.reduce((m, e) => Math.max(m, e.cpu), 0);
+  const cpuCount = Math.max(trace.header.cpuCount ?? 0, maxCpu + 1);
+  const start = events.length ? events[0].t : 0;
+  const end = events.length ? events[events.length - 1].t : 0;
+
+  const threads = new Map<string, ThreadInfo>();
+  const procNames = new Map<number, string>();
+  const current = new Map<string, Interval>();
+  const running: (string | null)[] = new Array(cpuCount).fill(null);
+  const spans: SpanInstance[] = [];
+  const openSpans = new Map<string, { start: number; seq: number }>();
+  const budgets = new Map<string, number>();
+  const interrupts: InterruptInstance[] = [];
+  const intStack: { vector: string; start: number }[][] = Array.from({ length: cpuCount }, () => []);
+  const kernelCalls: KernelCallInstance[] = [];
+  const kcOpen: ({ call: string; start: number; key: string | null } | null)[] = new Array(cpuCount).fill(null);
+
+  const getThread = (pid: number, tid: number): ThreadInfo => {
+    const key = threadKey(pid, tid);
+    let t = threads.get(key);
+    if (!t) {
+      t = { key, pid, tid, process: procNames.get(pid) ?? null, name: null, prio: null, idle: false, intervals: [] };
+      threads.set(key, t);
+    }
+    return t;
+  };
+
+  for (const e of events) {
+    const pid = num(e.args['pid']);
+    const tid = num(e.args['tid']);
+
+    if (e.cls === 'PROCESS' && pid !== null && e.args['name']) {
+      procNames.set(pid, e.args['name']);
+      for (const t of threads.values()) if (t.pid === pid) t.process = e.args['name'];
+    }
+
+    if (e.cls === 'THREAD' && pid !== null && tid !== null) {
+      const t = getThread(pid, tid);
+      const prio = num(e.args['prio'] ?? e.args['priority']);
+      if (prio !== null) t.prio = prio;
+      if (e.args['name'] && e.ev !== '') t.name = t.name ?? e.args['name'];
+      if (e.ev.startsWith('TH')) {
+        const state = e.ev.slice(2);
+        if (state === 'CREATE' || state === 'NAME') continue;
+        const prev = current.get(t.key);
+        if (prev) {
+          prev.end = e.t;
+          prev.open = false;
+          t.intervals.push(prev);
+          current.delete(t.key);
+        }
+        // Keep per-CPU running pointer consistent.
+        for (let c = 0; c < cpuCount; c++) if (running[c] === t.key) running[c] = null;
+        if (state === 'DESTROY' || state === 'DEAD') continue;
+        current.set(t.key, { state, start: e.t, end: end, cpu: e.cpu, open: true, seq: e.seq });
+        if (state === 'RUNNING') running[e.cpu] = t.key;
+      }
+      continue;
+    }
+
+    if (e.cls === 'INT_ENTR' || e.cls === 'INT_EXIT') {
+      const vector = e.args['interrupt'] ?? e.args['vector'] ?? e.args['irq'] ?? (e.ev || e.text || '?');
+      const stack = intStack[e.cpu] ?? (intStack[e.cpu] = []);
+      if (e.cls === 'INT_ENTR') stack.push({ vector, start: e.t });
+      else {
+        const open = stack.pop();
+        if (open) interrupts.push({ cpu: e.cpu, vector: open.vector, start: open.start, end: e.t });
+      }
+      continue;
+    }
+
+    if (e.cls === 'KER_CALL' || e.cls === 'KER_EXIT') {
+      const call = e.ev.replace(/\/\d+$/, '') || '?';
+      if (e.cls === 'KER_CALL') {
+        kcOpen[e.cpu] = { call, start: e.t, key: running[e.cpu] ?? null };
+      } else {
+        const open = kcOpen[e.cpu];
+        if (open && open.call === call) {
+          kernelCalls.push({ key: open.key, cpu: e.cpu, call, start: open.start, end: e.t });
+          kcOpen[e.cpu] = null;
+        }
+      }
+      continue;
+    }
+
+    if (/US(R|ER)/.test(e.cls)) {
+      const hay = [e.args['str'], e.args['string'], e.text, e.ev, ...Object.values(e.args)].filter(Boolean).join(' ');
+      const m = OBS_RE.exec(hay);
+      if (!m) continue;
+      const key = pid !== null && tid !== null ? threadKey(pid, tid) : running[e.cpu];
+      if (m[1] === 'BUDGET') {
+        if (m[3]) budgets.set(m[2], Number(m[3]) * 1000);
+        continue;
+      }
+      if (!key) continue;
+      const sk = `${key}|${m[2]}`;
+      if (m[1] === 'B') openSpans.set(sk, { start: e.t, seq: e.seq });
+      else {
+        const o = openSpans.get(sk);
+        if (o) {
+          spans.push({ name: m[2], key, start: o.start, end: e.t, duration: e.t - o.start, beginSeq: o.seq, endSeq: e.seq });
+          openSpans.delete(sk);
+        }
+      }
+    }
+  }
+
+  for (const [key, iv] of current) {
+    iv.end = end;
+    iv.open = true;
+    threads.get(key)!.intervals.push(iv);
+  }
+
+  // Idle detection.
+  let idleByPrio = false;
+  for (const t of threads.values()) {
+    if (t.process === null) t.process = procNames.get(t.pid) ?? null;
+    if (t.prio === 0 || /idle/i.test(t.name ?? '')) {
+      t.idle = true;
+      idleByPrio = true;
+    }
+  }
+  if (!idleByPrio) {
+    for (const t of threads.values()) if (t.pid === 1 && t.tid <= cpuCount) t.idle = true;
+    assumptions.push(`No priority data: treated procnto (pid 1) threads 1..${cpuCount} as the per-CPU idle threads (QNX convention).`);
+  }
+
+  const runByCpu: RunSlice[][] = Array.from({ length: cpuCount }, () => []);
+  for (const t of threads.values()) {
+    t.intervals.sort((a, b) => a.start - b.start);
+    for (const iv of t.intervals) if (iv.state === 'RUNNING') runByCpu[iv.cpu]?.push({ key: t.key, start: iv.start, end: iv.end, cpu: iv.cpu });
+  }
+  for (const list of runByCpu) list.sort((a, b) => a.start - b.start);
+
+  if (!trace.header.cpuCount) assumptions.push(`CPU count not in header; inferred ${cpuCount} from events.`);
+
+  return { start, end, duration: end - start, cpuCount, threads, runByCpu, spans, budgets, interrupts, kernelCalls, assumptions };
+}
+
+/** Threads (non-idle) that ran on any CPU during [a, b], with overlap time. */
+export function whoRan(model: TraceModel, a: number, b: number, exclude?: string): { key: string; ns: number; cpus: number[] }[] {
+  const acc = new Map<string, { ns: number; cpus: Set<number> }>();
+  for (const list of model.runByCpu) {
+    // binary search first slice ending after a
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].end <= a) lo = mid + 1;
+      else hi = mid;
+    }
+    // slices are sorted by start, but a long slice may start earlier; scan back a little
+    let i = Math.max(0, lo - 8);
+    for (; i < list.length && list[i].start < b; i++) {
+      const s = list[i];
+      const ov = Math.min(b, s.end) - Math.max(a, s.start);
+      if (ov <= 0 || s.key === exclude) continue;
+      const th = model.threads.get(s.key);
+      if (th?.idle) continue;
+      const cur = acc.get(s.key) ?? { ns: 0, cpus: new Set<number>() };
+      cur.ns += ov;
+      cur.cpus.add(s.cpu);
+      acc.set(s.key, cur);
+    }
+  }
+  return [...acc.entries()].map(([key, v]) => ({ key, ns: v.ns, cpus: [...v.cpus].sort() })).sort((x, y) => y.ns - x.ns);
+}
+
+export function threadLabel(t: ThreadInfo | undefined): string {
+  if (!t) return '?';
+  const proc = t.process ? t.process.split('/').pop() : `pid ${t.pid}`;
+  return `${proc}${t.name ? `/${t.name}` : ''} [${t.pid}:${t.tid}]`;
+}

@@ -1,0 +1,13 @@
+# Replace demo.example.com with your domain (an A/AAAA record must point at the VPS).
+# Caddy obtains and renews the HTTPS certificate automatically.
+demo.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8787 {
+		header_up X-Forwarded-For {remote_host}
+	}
+	header Strict-Transport-Security "max-age=31536000"
+	log {
+		output file /var/log/caddy/obsidian.log
+		format console
+	}
+}

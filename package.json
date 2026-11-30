@@ -1,0 +1,21 @@
+{
+  "name": "qnx-obsidian",
+  "private": true,
+  "version": "0.1.0",
+  "description": "QNX OBSIDIAN — real-time intelligence for QNX kernel traces",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node --test \"packages/*/test/*.test.ts\" \"apps/api/test/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "samples": "node packages/cli/src/main.ts sample --out examples/traces",
+    "api": "node apps/api/src/server.ts",
+    "web": "pnpm --filter @obsidian/web dev",
+    "build:web": "pnpm --filter @obsidian/web build"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

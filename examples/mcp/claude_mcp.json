@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "obsidian": {
+      "command": "node",
+      "args": ["packages/mcp/src/server.ts"],
+      "env": { "OBSIDIAN_MCP_ROOTS": "examples/traces" }
+    }
+  }
+}

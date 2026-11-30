@@ -1,0 +1,369 @@
+import { buildModel, threadLabel, whoRan } from './model.ts';
+import { fmtNs, stats } from './stats.ts';
+import type { Analysis, AnalyzeOptions, CpuMetrics, Evidence, Finding, ParsedTrace, SpanMetrics, ThreadMetrics, TraceModel } from './types.ts';
+
+const BLOCKED_IPC = new Set(['SEND', 'REPLY']);
+
+export interface AnalysisResult {
+  analysis: Analysis;
+  model: TraceModel;
+}
+
+export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): AnalysisResult {
+  const model = buildModel(trace);
+  const latencyThr = opts.latencyThresholdNs ?? 200_000;
+  const starveThr = opts.starvationThresholdNs ?? 5_000_000;
+  const windowNs = opts.windowNs ?? 10_000_000;
+  for (const [k, v] of Object.entries(opts.budgets ?? {})) model.budgets.set(k, v);
+
+  const dur = Math.max(1, model.duration);
+  const label = (key: string) => threadLabel(model.threads.get(key));
+
+  // ---- thread metrics
+  const threads: ThreadMetrics[] = [];
+  for (const t of model.threads.values()) {
+    let runNs = 0;
+    let readyNs = 0;
+    let switchesIn = 0;
+    const blockedNs: Record<string, number> = {};
+    const lat: number[] = [];
+    for (let i = 0; i < t.intervals.length; i++) {
+      const iv = t.intervals[i];
+      const d = iv.end - iv.start;
+      if (iv.state === 'RUNNING') {
+        runNs += d;
+        switchesIn++;
+      } else if (iv.state === 'READY') {
+        readyNs += d;
+        const next = t.intervals[i + 1];
+        if (next && next.state === 'RUNNING' && !iv.open) lat.push(d);
+      } else blockedNs[iv.state] = (blockedNs[iv.state] ?? 0) + d;
+    }
+    threads.push({
+      key: t.key,
+      label: threadLabel(t),
+      pid: t.pid,
+      tid: t.tid,
+      prio: t.prio,
+      idle: t.idle,
+      runNs,
+      cpuPct: (runNs / dur) * 100,
+      readyNs,
+      blockedNs,
+      switchesIn,
+      readyLatency: stats(lat),
+    });
+  }
+  threads.sort((a, b) => b.runNs - a.runNs);
+
+  // ---- CPU metrics
+  const cpus: CpuMetrics[] = [];
+  for (let c = 0; c < model.cpuCount; c++) {
+    const list = model.runByCpu[c] ?? [];
+    let busy = 0;
+    const nWin = Math.max(1, Math.ceil(dur / windowNs));
+    const win = new Array(nWin).fill(0);
+    for (const s of list) {
+      if (model.threads.get(s.key)?.idle) continue;
+      busy += s.end - s.start;
+      let a = s.start;
+      while (a < s.end) {
+        const w = Math.min(nWin - 1, Math.floor((a - model.start) / windowNs));
+        const wEnd = model.start + (w + 1) * windowNs;
+        const b = Math.min(s.end, wEnd);
+        win[w] += b - a;
+        if (b <= a) break;
+        a = b;
+      }
+    }
+    let peak = 0;
+    let peakW = 0;
+    win.forEach((v, i) => {
+      const len = Math.min(windowNs, dur - i * windowNs);
+      const p = len > 0 ? (v / len) * 100 : 0;
+      if (p > peak) {
+        peak = p;
+        peakW = i;
+      }
+    });
+    cpus.push({ cpu: c, busyPct: (busy / dur) * 100, peakWindowPct: Math.min(100, peak), peakWindowStart: model.start + peakW * windowNs, switches: list.length });
+  }
+
+  // ---- spans
+  const spanGroups = new Map<string, typeof model.spans>();
+  for (const s of model.spans) {
+    const k = `${s.name}|${s.key}`;
+    (spanGroups.get(k) ?? spanGroups.set(k, []).get(k)!).push(s);
+  }
+  const spans: SpanMetrics[] = [];
+  for (const [k, list] of spanGroups) {
+    const [name, thread] = k.split('|');
+    const budget = model.budgets.get(name) ?? null;
+    const violations = budget ? list.filter((s) => s.duration > budget).length : 0;
+    const periods: number[] = [];
+    for (let i = 1; i < list.length; i++) periods.push(list[i].start - list[i - 1].start);
+    let jitter = null;
+    if (periods.length >= 3) {
+      const med = stats(periods).p50;
+      jitter = stats(periods.map((p) => Math.abs(p - med)));
+    }
+    spans.push({ name, thread, stats: stats(list.map((s) => s.duration)), budgetNs: budget, violations, violationRate: list.length ? violations / list.length : 0, periodJitter: jitter });
+  }
+
+  // ---- interrupts and kernel calls
+  const intGroups = new Map<string, number[]>();
+  for (const i of model.interrupts) (intGroups.get(i.vector) ?? intGroups.set(i.vector, []).get(i.vector)!).push(i.end - i.start);
+  const interrupts = [...intGroups.entries()]
+    .map(([vector, d]) => ({ vector, count: d.length, ratePerSec: d.length / (dur / 1e9), duration: stats(d) }))
+    .sort((a, b) => b.count - a.count);
+  const kcGroups = new Map<string, number[]>();
+  for (const k of model.kernelCalls) (kcGroups.get(k.call) ?? kcGroups.set(k.call, []).get(k.call)!).push(k.end - k.start);
+  const kernelCalls = [...kcGroups.entries()].map(([call, d]) => ({ call, count: d.length, duration: stats(d) })).sort((a, b) => b.count - a.count);
+
+  // ---- findings
+  const findings: Finding[] = [];
+  let fid = 0;
+  const add = (f: Omit<Finding, 'id'>) => findings.push({ id: `F${String(++fid).padStart(3, '0')}`, ...f });
+
+  const interferenceEvidence = (key: string, a: number, b: number, max = 3): { ev: Evidence[]; top: string | null; higherPrio: boolean } => {
+    const ran = whoRan(model, a, b, key);
+    const me = model.threads.get(key);
+    const ev: Evidence[] = ran.slice(0, max).map((r) => {
+      const t = model.threads.get(r.key);
+      return { label: `ran during window: ${label(r.key)}${t?.prio != null ? ` prio ${t.prio}` : ''}`, start: a, end: b, thread: r.key, value: `${fmtNs(r.ns)} on CPU ${r.cpus.join(',')}` };
+    });
+    const top = ran[0]?.key ?? null;
+    const tp = top ? model.threads.get(top)?.prio : null;
+    return { ev, top, higherPrio: me?.prio != null && tp != null && tp >= me.prio };
+  };
+
+  // Rule: timing budget violations (from probe spans)
+  for (const sm of spans) {
+    if (!sm.budgetNs || sm.violations === 0) continue;
+    const list = spanGroups.get(`${sm.name}|${sm.thread}`)!;
+    const worst = [...list].sort((a, b) => b.duration - a.duration);
+    const w = worst[0];
+    const t = model.threads.get(sm.thread);
+    // During the worst instance, how long was the span thread READY (preempted / waiting for CPU)?
+    let readyInWorst = 0;
+    let ipcInWorst = 0;
+    for (const iv of t?.intervals ?? []) {
+      const ov = Math.min(w.end, iv.end) - Math.max(w.start, iv.start);
+      if (ov <= 0) continue;
+      if (iv.state === 'READY') readyInWorst += ov;
+      if (BLOCKED_IPC.has(iv.state)) ipcInWorst += ov;
+    }
+    const inter = interferenceEvidence(sm.thread, w.start, w.end);
+    const severity = sm.violationRate > 0.02 || w.duration > 2 * sm.budgetNs ? 'critical' : 'warning';
+    const cause =
+      readyInWorst > ipcInWorst && readyInWorst > 0.2 * w.duration
+        ? `The thread was READY (runnable but not on a CPU) for ${fmtNs(readyInWorst)} of that instance — CPU contention, not slow code. ${inter.top ? `Largest co-runner: ${label(inter.top)}.` : ''}`
+        : ipcInWorst > 0.2 * w.duration
+          ? `The thread spent ${fmtNs(ipcInWorst)} SEND/REPLY-blocked inside that instance — the IPC server path is the main contributor.`
+          : `Most of the instance was spent RUNNING; the work itself got longer.`;
+    add({
+      rule: 'timing-budget',
+      severity,
+      title: `"${sm.name}" exceeded its ${fmtNs(sm.budgetNs)} budget ${sm.violations}× (${(sm.violationRate * 100).toFixed(1)}%)`,
+      summary: `Worst instance took ${fmtNs(w.duration)} (${(w.duration / sm.budgetNs).toFixed(2)}× budget) on ${label(sm.thread)}. ${cause}`,
+      subjects: [sm.thread],
+      evidence: [
+        ...worst.slice(0, 3).map((s) => ({ label: `span instance ${fmtNs(s.duration)}`, start: s.start, end: s.end, thread: s.key, seq: s.beginSeq, value: `${(s.duration / sm.budgetNs!).toFixed(2)}× budget` })),
+        { label: 'READY time inside worst instance', start: w.start, end: w.end, thread: sm.thread, value: fmtNs(readyInWorst) },
+        ...inter.ev,
+      ],
+      confidence: 0.95,
+      confidenceRationale: 'Span begin/end come from explicit OBS probe events on the same thread; durations are exact to the trace clock.',
+      nextSteps: [
+        readyInWorst > ipcInWorst ? `Check priorities: is anything at or above prio ${t?.prio ?? '?'} sharing these CPUs? Consider runmask/affinity or adjusting the co-runner priority.` : 'Profile the code path between the probe markers.',
+        'Re-run with `obsidian compare` against a known-good baseline to confirm when this appeared.',
+      ],
+      metrics: { budgetNs: sm.budgetNs, violations: sm.violations, worstNs: w.duration, p99Ns: sm.stats.p99, readyInWorstNs: readyInWorst },
+    });
+  }
+
+  // Rule: scheduling latency (READY -> RUNNING) and priority anomalies.
+  // Waiting is expected for the lowest-priority (background) work, so severity scales
+  // with the thread's priority rank and whether it carries timing spans.
+  const prios = threads.filter((t) => !t.idle && t.prio != null).map((t) => t.prio!).sort((a, b) => a - b);
+  const medianPrio = prios.length ? prios[Math.floor(prios.length / 2)] : null;
+  const spanThreads = new Set(spans.map((s) => s.thread));
+  for (const tm of threads) {
+    if (tm.idle || tm.readyLatency.count < 3) continue;
+    if (tm.readyLatency.p99 < latencyThr && tm.readyLatency.max < 4 * latencyThr) continue;
+    const t = model.threads.get(tm.key)!;
+    const ready = t.intervals.filter((iv) => iv.state === 'READY' && !iv.open).sort((a, b) => b.end - b.start - (a.end - a.start));
+    const w = ready[0];
+    const inter = interferenceEvidence(tm.key, w.start, w.end);
+    const lowerPrioRan = (() => {
+      if (t.prio == null) return null;
+      const ran = whoRan(model, w.start, w.end, tm.key);
+      const lower = ran.filter((r) => {
+        const p = model.threads.get(r.key)?.prio;
+        return p != null && p < t.prio!;
+      });
+      return lower.length ? lower : null;
+    })();
+    const important = spanThreads.has(tm.key) || medianPrio == null || (tm.prio ?? 0) >= medianPrio;
+    add({
+      rule: 'scheduling-latency',
+      severity: !important ? 'info' : tm.readyLatency.p99 >= latencyThr * 2.5 ? 'critical' : 'warning',
+      title: `${tm.label} waits up to ${fmtNs(tm.readyLatency.max)} for a CPU`,
+      summary: `READY→RUNNING latency p99 ${fmtNs(tm.readyLatency.p99)}, p50 ${fmtNs(tm.readyLatency.p50)} over ${tm.readyLatency.count} wakeups (threshold ${fmtNs(latencyThr)}). ${
+        inter.higherPrio ? 'During the worst wait, equal-or-higher-priority threads held the CPUs — this is priority-correct preemption, so the fix is in priority assignment or CPU partitioning.' : ''
+      }${lowerPrioRan ? ` Lower-priority thread(s) ran during the worst wait (${lowerPrioRan.map((r) => label(r.key)).join(', ')}) — check runmask/affinity or inheritance effects.` : ''}`,
+      subjects: [tm.key],
+      evidence: [{ label: 'longest READY interval', start: w.start, end: w.end, thread: tm.key, cpu: w.cpu, seq: w.seq, value: fmtNs(w.end - w.start) }, ...inter.ev],
+      confidence: t.prio != null ? 0.9 : 0.75,
+      confidenceRationale: t.prio != null ? 'Derived from THREAD state transitions with priority data.' : 'Derived from THREAD state transitions; no priority data, so causes are inferred from co-runners only.',
+      nextSteps: ['Open the worst READY interval in the timeline and inspect the CPUs.', 'If the co-runner is higher priority by design, consider adaptive partitioning or moving it to another CPU via runmask.'],
+      metrics: { p50Ns: tm.readyLatency.p50, p99Ns: tm.readyLatency.p99, maxNs: tm.readyLatency.max, wakeups: tm.readyLatency.count },
+    });
+    if (lowerPrioRan && w.end - w.start > latencyThr) {
+      add({
+        rule: 'priority-anomaly',
+        severity: 'warning',
+        title: `Lower-priority work ran while ${tm.label} (prio ${t.prio}) was READY`,
+        summary: `For ${fmtNs(w.end - w.start)} the thread was runnable, yet ${lowerPrioRan.map((r) => label(r.key)).join(', ')} executed. On QNX this usually points to CPU affinity (runmask) restrictions or a trace window boundary.`,
+        subjects: [tm.key, ...lowerPrioRan.map((r) => r.key)],
+        evidence: lowerPrioRan.slice(0, 3).map((r) => ({ label: `lower-priority runner ${label(r.key)}`, start: w.start, end: w.end, thread: r.key, value: fmtNs(r.ns) })),
+        confidence: 0.6,
+        confidenceRationale: 'Runmask/affinity is not visible in the kernel trace; this is an indicator, not proof.',
+        nextSteps: ['Check `pidin -f "a"`-style affinity information or the thread runmask on the target.'],
+        metrics: { readyNs: w.end - w.start },
+      });
+    }
+  }
+
+  // Rule: starvation (continuous READY above threshold)
+  for (const t of model.threads.values()) {
+    if (t.idle) continue;
+    const long = t.intervals.filter((iv) => iv.state === 'READY' && iv.end - iv.start >= starveThr);
+    if (!long.length) continue;
+    const w = long.sort((a, b) => b.end - b.start - (a.end - a.start))[0];
+    const inter = interferenceEvidence(t.key, w.start, w.end);
+    add({
+      rule: 'starvation',
+      severity: 'warning',
+      title: `${threadLabel(t)} was starved for ${fmtNs(w.end - w.start)}`,
+      summary: `${long.length} READY interval(s) at or above ${fmtNs(starveThr)}. ${inter.top ? `Main CPU holder: ${label(inter.top)}.` : ''}`,
+      subjects: [t.key],
+      evidence: [{ label: 'longest starvation', start: w.start, end: w.end, thread: t.key, seq: w.seq, value: fmtNs(w.end - w.start) }, ...inter.ev],
+      confidence: 0.85,
+      confidenceRationale: 'Continuous READY state observed in kernel THREAD events.',
+      nextSteps: ['Decide whether this thread is allowed to be background work; if not, raise its priority or bound the CPU holder.'],
+      metrics: { longestNs: w.end - w.start, count: long.length },
+    });
+  }
+
+  // Rule: IPC blocking (REPLY/SEND blocked share)
+  for (const tm of threads) {
+    if (tm.idle) continue;
+    const ipc = (tm.blockedNs['REPLY'] ?? 0) + (tm.blockedNs['SEND'] ?? 0);
+    const active = tm.runNs + tm.readyNs + ipc;
+    if (active <= 0 || ipc / active < 0.25 || ipc < 1_000_000) continue;
+    const t = model.threads.get(tm.key)!;
+    const ivs = t.intervals.filter((iv) => BLOCKED_IPC.has(iv.state)).sort((a, b) => b.end - b.start - (a.end - a.start));
+    const w = ivs[0];
+    const inter = interferenceEvidence(tm.key, w.start, w.end, 2);
+    add({
+      rule: 'ipc-blocking',
+      severity: 'info',
+      title: `${tm.label} spends ${((ipc / active) * 100).toFixed(0)}% of its active time blocked on message passing`,
+      summary: `SEND/REPLY-blocked ${fmtNs(ipc)} vs RUNNING ${fmtNs(tm.runNs)}. Longest single wait ${fmtNs(w.end - w.start)}. ${inter.top ? `Likely server (ran during the wait): ${label(inter.top)}.` : ''}`,
+      subjects: [tm.key],
+      evidence: [{ label: `longest ${w.state}-blocked wait`, start: w.start, end: w.end, thread: tm.key, seq: w.seq, value: fmtNs(w.end - w.start) }, ...inter.ev],
+      confidence: 0.7,
+      confidenceRationale: 'Blocked time is exact; the server identity is inferred from co-running threads (enable COMM class events for exact pairing).',
+      nextSteps: ['Capture with the COMM class enabled to pair client and server exactly.', 'Inspect the server handler for the message type on the hot path.'],
+      metrics: { ipcNs: ipc, runNs: tm.runNs, longestNs: w.end - w.start },
+    });
+  }
+
+  // Rule: CPU saturation windows
+  for (const c of cpus) {
+    if (c.peakWindowPct < 95) continue;
+    const ran = whoRan(model, c.peakWindowStart, c.peakWindowStart + windowNs).filter((r) => r.cpus.includes(c.cpu));
+    add({
+      rule: 'cpu-saturation',
+      severity: c.peakWindowPct >= 99 ? 'warning' : 'info',
+      title: `CPU ${c.cpu} saturated (${c.peakWindowPct.toFixed(0)}% busy) in a ${fmtNs(windowNs)} window`,
+      summary: `Average utilization ${c.busyPct.toFixed(1)}%, but at least one window had no idle headroom. Any newly woken thread at or below the running priority must wait.`,
+      subjects: ran.slice(0, 3).map((r) => r.key),
+      evidence: ran.slice(0, 4).map((r) => ({ label: `busy: ${label(r.key)}`, start: c.peakWindowStart, end: c.peakWindowStart + windowNs, cpu: c.cpu, thread: r.key, value: fmtNs(r.ns) })),
+      confidence: 0.9,
+      confidenceRationale: 'Computed from RUNNING slices of non-idle threads.',
+      nextSteps: ['Check whether the saturating thread is bounded (period/budget) or can be moved to another CPU.'],
+      metrics: { peakPct: c.peakWindowPct, avgPct: c.busyPct },
+    });
+  }
+
+  // Rule: periodic jitter
+  for (const sm of spans) {
+    if (!sm.periodJitter || sm.stats.count < 5) continue;
+    const period = sm.stats.count > 1 ? dur / sm.stats.count : 0;
+    if (sm.periodJitter.max < Math.max(50_000, period * 0.1)) continue;
+    add({
+      rule: 'release-jitter',
+      severity: 'info',
+      title: `"${sm.name}" release jitter up to ${fmtNs(sm.periodJitter.max)}`,
+      summary: `Start-to-start deviation from the median period: p99 ${fmtNs(sm.periodJitter.p99)}, max ${fmtNs(sm.periodJitter.max)} across ${sm.stats.count} activations.`,
+      subjects: [sm.thread],
+      evidence: [],
+      confidence: 0.8,
+      confidenceRationale: 'Measured between consecutive OBS begin markers; includes wake-up latency.',
+      nextSteps: ['Correlate jitter peaks with interrupt bursts and scheduling latency in the timeline.'],
+      metrics: { jitterMaxNs: sm.periodJitter.max, jitterP99Ns: sm.periodJitter.p99 },
+    });
+  }
+
+  // Rule: interrupt handler duration outliers
+  for (const it of interrupts) {
+    if (it.duration.max < 50_000) continue;
+    const inst = model.interrupts.filter((x) => x.vector === it.vector).sort((a, b) => b.end - b.start - (a.end - a.start))[0];
+    add({
+      rule: 'interrupt-latency',
+      severity: it.duration.max > 200_000 ? 'warning' : 'info',
+      title: `Interrupt ${it.vector}: kernel time up to ${fmtNs(it.duration.max)}`,
+      summary: `${it.count} entries (${it.ratePerSec.toFixed(0)}/s), p99 ${fmtNs(it.duration.p99)}. Long INT_ENTR→INT_EXIT windows delay everything on that CPU.`,
+      subjects: [],
+      evidence: [{ label: 'longest interrupt', start: inst.start, end: inst.end, cpu: inst.cpu, value: fmtNs(inst.end - inst.start) }],
+      confidence: 0.85,
+      confidenceRationale: 'Paired INT_ENTR/INT_EXIT events on the same CPU.',
+      nextSteps: ['Move work out of the ISR into an IST (InterruptAttachEvent + thread).'],
+      metrics: { maxNs: it.duration.max, count: it.count },
+    });
+  }
+
+  const sevOrder = { critical: 0, warning: 1, info: 2 } as const;
+  findings.sort((a, b) => sevOrder[a.severity] - sevOrder[b.severity] || b.confidence - a.confidence);
+  findings.forEach((f, i) => (f.id = `F${String(i + 1).padStart(3, '0')}`));
+
+  const penalty = findings.reduce((s, f) => s + (f.severity === 'critical' ? 25 : f.severity === 'warning' ? 8 : 2), 0);
+  const healthScore = Math.max(0, 100 - penalty);
+
+  return {
+    model,
+    analysis: {
+      meta: {
+        provenance: trace.provenance,
+        note: trace.note,
+        sysname: trace.header.sysname,
+        cpuCount: model.cpuCount,
+        durationNs: model.duration,
+        eventCount: trace.events.length,
+        threadCount: model.threads.size,
+        cyclesPerSec: trace.header.cyclesPerSec,
+      },
+      threads,
+      cpus,
+      spans,
+      interrupts,
+      kernelCalls,
+      findings,
+      diagnostics: trace.diagnostics,
+      assumptions: model.assumptions,
+      healthScore,
+    },
+  };
+}

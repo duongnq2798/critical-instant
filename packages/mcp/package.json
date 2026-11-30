@@ -1,0 +1,9 @@
+{
+  "name": "@obsidian/mcp",
+  "version": "0.1.0",
+  "description": "Read-only MCP server exposing OBSIDIAN QNX trace analysis",
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": { "obsidian-mcp": "./src/server.ts" },
+  "dependencies": { "@obsidian/trace-engine": "workspace:*" }
+}

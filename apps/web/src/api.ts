@@ -1,0 +1,80 @@
+// Typed client for the OBSIDIAN API. Types mirror packages/trace-engine/src/types.ts.
+export type Provenance = 'synthetic' | 'imported' | 'live';
+export type Severity = 'critical' | 'warning' | 'info';
+
+export interface Stats { count: number; min: number; max: number; mean: number; p50: number; p95: number; p99: number; total: number }
+export interface Evidence { label: string; start: number; end?: number; cpu?: number; thread?: string; value?: string; seq?: number }
+export interface Finding {
+  id: string; rule: string; severity: Severity; title: string; summary: string; subjects: string[];
+  evidence: Evidence[]; confidence: number; confidenceRationale: string; nextSteps: string[]; metrics: Record<string, number | string>;
+}
+export interface ThreadMetrics { key: string; label: string; pid: number; tid: number; prio: number | null; idle: boolean; runNs: number; cpuPct: number; readyNs: number; blockedNs: Record<string, number>; switchesIn: number; readyLatency: Stats }
+export interface SpanMetrics { name: string; thread: string; stats: Stats; budgetNs: number | null; violations: number; violationRate: number; periodJitter: Stats | null }
+export interface CpuMetrics { cpu: number; busyPct: number; peakWindowPct: number; peakWindowStart: number; switches: number }
+export interface Analysis {
+  meta: { provenance: Provenance; note: string | null; sysname: string | null; cpuCount: number; durationNs: number; eventCount: number; threadCount: number; cyclesPerSec: number | null };
+  threads: ThreadMetrics[]; cpus: CpuMetrics[]; spans: SpanMetrics[];
+  interrupts: { vector: string; count: number; ratePerSec: number; duration: Stats }[];
+  kernelCalls: { call: string; count: number; duration: Stats }[];
+  findings: Finding[];
+  diagnostics: { level: string; code: string; message: string; line?: number }[];
+  assumptions: string[];
+  healthScore: number;
+}
+export interface TraceSummary {
+  id: string; name: string; provenance: Provenance; createdAt: string; bytes: number; durationNs: number; eventCount: number;
+  cpuCount: number; threadCount: number; healthScore: number; findings: { critical: number; warning: number; info: number };
+}
+export interface TimelineData {
+  start: number; end: number;
+  lanes: { key: string; label: string; prio: number | null; idle: boolean; segs: [number, number, string, number][] }[];
+  cpus: { cpu: number; segs: [number, number, string][] }[];
+  interrupts: [number, number, number, string][];
+  spans: { name: string; key: string; start: number; end: number }[];
+}
+export interface SpanInstances { start: number; end: number; groups: { name: string; thread: string; budgetNs: number | null; items: [number, number][] }[] }
+export interface MetricDelta { subject: string; metric: string; baseline: number; candidate: number; delta: number; ratio: number | null; unit: 'ns' | '%' | 'count' | 'ratio'; regression: boolean; improvement: boolean }
+export interface Comparison { verdict: 'pass' | 'fail'; regressions: MetricDelta[]; improvements: MetricDelta[]; deltas: MetricDelta[]; newFindings: string[]; resolvedFindings: string[]; healthScore: { baseline: number; candidate: number }; summary: string }
+
+export class ApiError extends Error {
+  code: string;
+  status: number;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    throw new ApiError(0, 'offline', 'Cannot reach the OBSIDIAN API. Start it with `pnpm api` (or `obsidian serve`).');
+  }
+  if (!res.ok) {
+    let code = 'http-' + res.status;
+    let message = res.statusText;
+    try {
+      const j = await res.json();
+      code = j.error?.code ?? code;
+      message = j.error?.message ?? message;
+    } catch { /* non-JSON */ }
+    throw new ApiError(res.status, code, message);
+  }
+  const ct = res.headers.get('content-type') ?? '';
+  return (ct.includes('json') ? res.json() : res.text()) as Promise<T>;
+}
+
+export const api = {
+  health: () => req<{ ok: boolean; version: string; readOnly: boolean; auth: boolean }>('/api/health'),
+  traces: () => req<{ items: TraceSummary[] }>('/api/traces').then((r) => r.items),
+  trace: (id: string) => req<TraceSummary & { analysis: Analysis }>(`/api/traces/${encodeURIComponent(id)}`),
+  timeline: (id: string, from: number, to: number) => req<TimelineData>(`/api/traces/${encodeURIComponent(id)}/timeline?from=${from}&to=${to}`),
+  spans: (id: string) => req<SpanInstances>(`/api/traces/${encodeURIComponent(id)}/spans`),
+  report: (id: string) => req<string>(`/api/traces/${encodeURIComponent(id)}/report.md`),
+  compare: (base: string, candidate: string) => req<{ base: TraceSummary; candidate: TraceSummary; comparison: Comparison }>(`/api/compare?base=${encodeURIComponent(base)}&candidate=${encodeURIComponent(candidate)}`),
+  upload: (name: string, body: Blob | string) => req<TraceSummary>(`/api/traces?name=${encodeURIComponent(name)}`, { method: 'POST', body }),
+  remove: (id: string) => req<{ deleted: string }>(`/api/traces/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};

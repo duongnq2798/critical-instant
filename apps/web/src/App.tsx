@@ -1,0 +1,123 @@
+import { useEffect } from 'react';
+import { api } from './api.ts';
+import type { TraceSummary } from './api.ts';
+import { ProvBadge, useAsync, useRoute, go } from './lib.tsx';
+import { Home } from './views/Home.tsx';
+import { Overview } from './views/Overview.tsx';
+import { Timeline } from './views/Timeline.tsx';
+import { Threads } from './views/Threads.tsx';
+import { Compare } from './views/Compare.tsx';
+import { Library } from './views/Library.tsx';
+import { Capture } from './views/Capture.tsx';
+
+function Mark() {
+  return (
+    <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden>
+      <path d="M16 3 28 16 16 29 4 16Z" fill="none" stroke="var(--accent)" strokeWidth="1.8" />
+      <path d="M4 16h24" stroke="var(--warn)" strokeWidth="1.8" />
+      <path d="M11 16v-5M16 16V8M21 16v-3" stroke="var(--accent)" strokeWidth="1.8" opacity="0.6" />
+    </svg>
+  );
+}
+
+export function App() {
+  const route = useRoute();
+  const [traces, reload] = useAsync(() => api.traces(), []);
+  const [health] = useAsync(() => api.health(), []);
+  const readOnly = health.status === 'ready' && health.data.readOnly;
+  const list: TraceSummary[] = traces.status === 'ready' ? traces.data : [];
+  const [section, id, sub] = route.path;
+  const traceId = section === 't' ? id : list[0]?.id;
+  const current = list.find((t) => t.id === traceId);
+  const view = section === 't' ? sub ?? 'overview' : section ?? 'home';
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!traceId) return;
+      const map: Record<string, string> = { o: 'overview', t: 'timeline', h: 'threads' };
+      if (map[e.key]) go(`/t/${encodeURIComponent(traceId)}/${map[e.key]}`);
+      if (e.key === 'c') go('/compare');
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [traceId]);
+
+  useEffect(() => {
+    document.title = current ? `${current.name} · OBSIDIAN` : 'QNX OBSIDIAN';
+  }, [current]);
+
+  const link = (to: string, label: string, active: boolean, kbd?: string) => (
+    <a href={`#/${to}`} aria-current={active ? 'page' : undefined}>
+      {label}
+      {kbd && <kbd>{kbd}</kbd>}
+    </a>
+  );
+  const tid = traceId ? encodeURIComponent(traceId) : '';
+
+  return (
+    <div className="shell">
+      <nav className="side" aria-label="Main">
+        <a href="#/" className="brand" style={{ color: 'inherit', textDecoration: 'none' }}>
+          <Mark />
+          <span>
+            <span className="brand-name">OBSIDIAN</span>
+            <span className="brand-sub" style={{ display: 'block' }}>QNX trace intelligence</span>
+          </span>
+        </a>
+        <div className="nav">
+          {link('', 'Home', view === 'home')}
+          <div className="nav-label">Trace</div>
+          {traceId && link(`t/${tid}/overview`, 'Diagnostics', view === 'overview', 'O')}
+          {traceId && link(`t/${tid}/timeline`, 'Timeline', view === 'timeline', 'T')}
+          {traceId && link(`t/${tid}/threads`, 'Threads', view === 'threads', 'H')}
+          <div className="nav-label">Workflow</div>
+          {link('compare', 'Regression gate', view === 'compare', 'C')}
+          {link('traces', 'Trace library', view === 'traces')}
+          {link('capture', 'Capture on QNX', view === 'capture')}
+        </div>
+        <div className="side-foot">
+          v0.1.0 · {readOnly ? 'public read-only demo' : 'runs locally'} · no telemetry
+          <br />
+          <a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/t/traceprinter.html" target="_blank" rel="noreferrer noopener">traceprinter docs ↗</a>
+        </div>
+      </nav>
+      <main className="main" id="main">
+        {view !== 'home' && (
+          <div className="topbar">
+            <label className="sr-only" htmlFor="trace-pick">Trace</label>
+            <select
+              id="trace-pick"
+              className="select"
+              value={traceId ?? ''}
+              onChange={(e) => go(`/t/${encodeURIComponent(e.target.value)}/${['overview', 'timeline', 'threads'].includes(view) ? view : 'overview'}`)}
+              style={{ maxWidth: 320 }}
+            >
+              {list.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+            {current && (
+              <div className="proof">
+                <ProvBadge p={current.provenance} />
+                <span>
+                  {current.provenance === 'synthetic'
+                    ? 'Simulated by OBSIDIAN — not captured on a QNX target.'
+                    : 'traceprinter output from a QNX 8.0 target.'}
+                </span>
+                <a href="#/capture">capture a real trace →</a>
+              </div>
+            )}
+          </div>
+        )}
+        {view === 'home' && <Home traces={traces} />}
+        {view === 'overview' && traceId && <Overview id={traceId} />}
+        {view === 'timeline' && traceId && <Timeline id={traceId} q={route.q} />}
+        {view === 'threads' && traceId && <Threads id={traceId} />}
+        {view === 'compare' && <Compare traces={list} q={route.q} />}
+        {view === 'traces' && <Library traces={traces} reload={reload} readOnly={readOnly} />}
+        {view === 'capture' && <Capture />}
+      </main>
+    </div>
+  );
+}

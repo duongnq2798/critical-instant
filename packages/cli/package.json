@@ -1,0 +1,9 @@
+{
+  "name": "@obsidian/cli",
+  "version": "0.1.0",
+  "description": "obsidian — analyze, report and regression-gate QNX kernel traces",
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": { "obsidian": "./src/main.ts" },
+  "dependencies": { "@obsidian/trace-engine": "workspace:*" }
+}

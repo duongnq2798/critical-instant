@@ -1,0 +1,416 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../api.ts';
+import type { TimelineData } from '../api.ts';
+import { ErrorBox, Skeleton, fmtNs, useAsync } from '../lib.tsx';
+
+const LABEL_W = 230;
+const AXIS_H = 28;
+const CPU_H = 18;
+const IRQ_H = 12;
+const LANE_H = 22;
+
+const STATE_COLOR: Record<string, string> = {
+  RUNNING: '#4da3ff',
+  READY: '#ffb020',
+  SEND: '#a78bfa',
+  REPLY: '#a78bfa',
+  RECEIVE: '#5d5390',
+  MUTEX: '#8a92a3',
+  CONDVAR: '#6b7385',
+  SEM: '#6b7385',
+  JOIN: '#6b7385',
+  INTR: '#6b7385',
+};
+const stateColor = (s: string) => STATE_COLOR[s] ?? '#2a303c';
+const stateHeight = (s: string) => (s === 'RUNNING' ? 1 : s === 'READY' ? 0.62 : s === 'SEND' || s === 'REPLY' ? 0.42 : s === 'RECEIVE' ? 0.22 : 0.14);
+
+function hashHue(s: string) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return 190 + (h % 80); // stay in the blue–violet family, away from amber/red signals
+}
+
+function niceStep(rangeNs: number, px: number) {
+  const target = rangeNs / Math.max(1, px / 110);
+  const p = Math.pow(10, Math.floor(Math.log10(target)));
+  for (const m of [1, 2, 5, 10]) if (p * m >= target) return p * m;
+  return p * 10;
+}
+
+/** binary search: first segment with end >= t */
+function firstSeg<T extends [number, number, ...unknown[]]>(segs: T[], t: number) {
+  let lo = 0;
+  let hi = segs.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (segs[m][1] < t) lo = m + 1;
+    else hi = m;
+  }
+  return lo;
+}
+
+export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
+  const [meta] = useAsync(() => api.trace(id), [id]);
+  const duration = meta.status === 'ready' ? meta.data.durationNs : 0;
+  const budgets = useMemo(() => {
+    const m = new Map<string, number>();
+    if (meta.status === 'ready') for (const s of meta.data.analysis.spans) if (s.budgetNs) m.set(s.name, s.budgetNs);
+    return m;
+  }, [meta]);
+
+  const hl = useMemo(() => {
+    const v = q.get('hl')?.split(',').map(Number);
+    return v && v.length === 2 && v.every(Number.isFinite) ? (v as [number, number]) : null;
+  }, [q]);
+  const focus = q.get('thread');
+
+  const initial = useCallback((): [number, number] => {
+    const f = Number(q.get('from'));
+    const t = Number(q.get('to'));
+    if (q.has('from') && q.has('to') && Number.isFinite(f) && Number.isFinite(t) && t > f) return [Math.max(0, f), t];
+    return [0, duration || 1];
+  }, [q, duration]);
+
+  const [view, setView] = useState<[number, number]>([0, 1]);
+  useEffect(() => {
+    if (duration) setView(initial());
+  }, [duration, initial]);
+
+  const [data, setData] = useState<TimelineData | null>(null);
+  const [fetched, setFetched] = useState<[number, number] | null>(null);
+  const [err, setErr] = useState<Error | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  // fetch a padded window when the view leaves the cached range or zooms in far
+  useEffect(() => {
+    if (!duration) return;
+    const [a, b] = view;
+    const w = b - a;
+    if (fetched && a >= fetched[0] && b <= fetched[1] && w > (fetched[1] - fetched[0]) / 8) return;
+    const fa = Math.max(0, a - w);
+    const fb = Math.min(duration, b + w);
+    const timer = setTimeout(() => {
+      setLoading(true);
+      api.timeline(id, fa, Math.max(fb, fa + 1)).then(
+        (d) => {
+          setData(d);
+          setFetched([fa, fb]);
+          setErr(null);
+          setLoading(false);
+        },
+        (e) => {
+          setErr(e);
+          setLoading(false);
+        },
+      );
+    }, 90);
+    return () => clearTimeout(timer);
+  }, [id, view, duration, fetched]);
+
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [width, setWidth] = useState(1000);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.max(320, Math.floor(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const lanes = useMemo(() => (data ? data.lanes.filter((l) => !l.idle) : []), [data]);
+  const height = data ? AXIS_H + data.cpus.length * CPU_H + IRQ_H + 14 + lanes.length * LANE_H + 10 : 300;
+  const plotW = width - LABEL_W - 12;
+  const laneTop = data ? AXIS_H + data.cpus.length * CPU_H + IRQ_H + 14 : 0;
+
+  // ---------- draw ----------
+  useEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv || !data) return;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = width * dpr;
+    cv.height = height * dpr;
+    const g = cv.getContext('2d')!;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, width, height);
+    const [a, b] = view;
+    const k = plotW / (b - a);
+    const X = (t: number) => LABEL_W + (t - a) * k;
+    const css = getComputedStyle(document.documentElement);
+    const ink2 = css.getPropertyValue('--ink-2').trim();
+    const muted = css.getPropertyValue('--muted').trim();
+    const line = css.getPropertyValue('--line').trim();
+    const mono = css.getPropertyValue('--font-ledger').trim();
+    const ui = css.getPropertyValue('--font-ui').trim();
+
+    // axis + grid
+    const step = niceStep(b - a, plotW);
+    g.font = `11px ${mono}`;
+    g.textBaseline = 'middle';
+    for (let t = Math.ceil(a / step) * step; t <= b; t += step) {
+      const x = Math.round(X(t)) + 0.5;
+      g.strokeStyle = line;
+      g.beginPath();
+      g.moveTo(x, AXIS_H - 6);
+      g.lineTo(x, height);
+      g.stroke();
+      g.fillStyle = muted;
+      g.fillText(fmtNs(t), x + 4, AXIS_H / 2);
+    }
+
+    // highlight window (evidence)
+    if (hl) {
+      const x0 = Math.max(LABEL_W, X(hl[0]));
+      const x1 = Math.min(width, X(hl[1]));
+      if (x1 > x0) {
+        g.fillStyle = 'rgba(255, 93, 93, 0.10)';
+        g.fillRect(x0, AXIS_H, x1 - x0, height - AXIS_H);
+        g.strokeStyle = 'rgba(255, 93, 93, 0.75)';
+        g.setLineDash([4, 3]);
+        g.strokeRect(x0 + 0.5, AXIS_H + 0.5, x1 - x0 - 1, height - AXIS_H - 1);
+        g.setLineDash([]);
+      }
+    }
+
+    const clipPlot = () => {
+      g.save();
+      g.beginPath();
+      g.rect(LABEL_W, 0, plotW + 12, height);
+      g.clip();
+    };
+
+    // CPU rows
+    data.cpus.forEach((c, i) => {
+      const y = AXIS_H + i * CPU_H;
+      g.fillStyle = ink2;
+      g.font = `11px ${mono}`;
+      g.fillText(`CPU ${c.cpu}`, 10, y + CPU_H / 2);
+      clipPlot();
+      for (const [s, e, key] of c.segs) {
+        const x0 = X(s);
+        const w = Math.max(0.6, (e - s) * k);
+        if (x0 + w < LABEL_W || x0 > width) continue;
+        g.fillStyle = `hsl(${hashHue(key)} 70% ${focus === key ? 70 : 52}%)`;
+        g.fillRect(x0, y + 2, w, CPU_H - 4);
+        if (w > 60) {
+          const lane = data.lanes.find((l) => l.key === key);
+          g.fillStyle = '#04111f';
+          g.font = `10px ${ui}`;
+          g.fillText((lane?.label ?? key).slice(0, Math.floor(w / 6)), x0 + 4, y + CPU_H / 2);
+        }
+      }
+      g.restore();
+    });
+
+    // interrupts
+    const iy = AXIS_H + data.cpus.length * CPU_H + 2;
+    g.fillStyle = ink2;
+    g.font = `11px ${mono}`;
+    g.fillText('IRQ', 10, iy + IRQ_H / 2);
+    clipPlot();
+    for (const [s, e] of data.interrupts) {
+      const x0 = X(s);
+      const w = Math.max(1, (e - s) * k);
+      g.fillStyle = e - s > 50_000 ? '#ff5d5d' : '#9aa7ff';
+      g.fillRect(x0, iy + 1, w, IRQ_H - 2);
+    }
+    g.restore();
+
+    // thread lanes
+    lanes.forEach((ln, i) => {
+      const y = laneTop + i * LANE_H;
+      if (focus === ln.key) {
+        g.fillStyle = 'rgba(77, 163, 255, 0.08)';
+        g.fillRect(0, y, width, LANE_H);
+      }
+      g.fillStyle = focus === ln.key ? '#4da3ff' : ink2;
+      g.font = `12px ${ui}`;
+      const label = ln.label.length > 30 ? ln.label.slice(0, 29) + '…' : ln.label;
+      g.fillText(label, 10, y + LANE_H / 2);
+      if (ln.prio != null) {
+        g.fillStyle = muted;
+        g.font = `10px ${mono}`;
+        g.textAlign = 'right';
+        g.fillText(`p${ln.prio}`, LABEL_W - 8, y + LANE_H / 2);
+        g.textAlign = 'left';
+      }
+      clipPlot();
+      const segs = ln.segs;
+      for (let j = firstSeg(segs, a); j < segs.length && segs[j][0] <= b; j++) {
+        const [s, e, st] = segs[j];
+        const x0 = X(s);
+        const w = Math.max(0.6, (e - s) * k);
+        const hgt = (LANE_H - 6) * stateHeight(st);
+        g.fillStyle = stateColor(st);
+        g.fillRect(x0, y + LANE_H - 3 - hgt, w, hgt);
+      }
+      // probe spans on this lane
+      for (const sp of data.spans) {
+        if (sp.key !== ln.key) continue;
+        const bud = budgets.get(sp.name);
+        const over = bud != null && sp.end - sp.start > bud;
+        g.fillStyle = over ? '#ff5d5d' : '#3ddc97';
+        g.fillRect(X(sp.start), y + 1, Math.max(1, (sp.end - sp.start) * k), 2);
+      }
+      g.restore();
+      g.strokeStyle = line;
+      g.beginPath();
+      g.moveTo(0, y + LANE_H + 0.5);
+      g.lineTo(width, y + LANE_H + 0.5);
+      g.stroke();
+    });
+  }, [data, view, width, height, plotW, lanes, laneTop, hl, focus, budgets]);
+
+  // ---------- interaction ----------
+  const clampView = useCallback(
+    (a: number, b: number): [number, number] => {
+      const minW = 2_000;
+      let w = Math.max(minW, b - a);
+      if (w > duration) w = duration;
+      let na = Math.max(0, a);
+      if (na + w > duration) na = duration - w;
+      return [na, na + w];
+    },
+    [duration],
+  );
+  const zoomAt = useCallback(
+    (factor: number, px: number) => {
+      setView(([a, b]) => {
+        const t = a + ((px - LABEL_W) / plotW) * (b - a);
+        return clampView(t - (t - a) * factor, t + (b - t) * factor);
+      });
+    },
+    [plotW, clampView],
+  );
+  const pan = useCallback((frac: number) => setView(([a, b]) => clampView(a + (b - a) * frac, b + (b - a) * frac)), [clampView]);
+
+  useEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = cv.getBoundingClientRect();
+      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) pan((e.deltaX || e.deltaY) / 600);
+      else zoomAt(Math.pow(1.0018, e.deltaY), Math.max(LABEL_W, e.clientX - r.left));
+    };
+    cv.addEventListener('wheel', onWheel, { passive: false });
+    return () => cv.removeEventListener('wheel', onWheel);
+  }, [zoomAt, pan]);
+
+  const drag = useRef<{ x: number; view: [number, number] } | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; lines: string[] } | null>(null);
+
+  const hitTest = (px: number, py: number) => {
+    if (!data || px < LABEL_W) return null;
+    const [a, b] = view;
+    const t = a + ((px - LABEL_W) / plotW) * (b - a);
+    const tol = ((b - a) / plotW) * 2;
+    if (py >= laneTop) {
+      const ln = lanes[Math.floor((py - laneTop) / LANE_H)];
+      if (!ln) return null;
+      const i = firstSeg(ln.segs, t - tol);
+      const s = ln.segs[i];
+      if (!s || s[0] > t + tol) return null;
+      const sp = data.spans.find((x) => x.key === ln.key && x.start <= t && x.end >= t);
+      const bud = sp ? budgets.get(sp.name) : undefined;
+      return [ln.label, `${s[2]}  ${fmtNs(s[1] - s[0])}${s[2] === 'RUNNING' ? `  on CPU ${s[3]}` : ''}`, `@ ${fmtNs(s[0])}`, ...(sp ? [`span ${sp.name}: ${fmtNs(sp.end - sp.start)}${bud ? ` (${((sp.end - sp.start) / bud).toFixed(2)}× budget)` : ''}`] : [])];
+    }
+    const ci = Math.floor((py - AXIS_H) / CPU_H);
+    const c = data.cpus[ci];
+    if (c) {
+      const s = c.segs.find((x) => x[0] <= t + tol && x[1] >= t - tol);
+      if (!s) return [`CPU ${c.cpu}`, 'idle'];
+      return [`CPU ${c.cpu}`, data.lanes.find((l) => l.key === s[2])?.label ?? s[2], `ran ${fmtNs(s[1] - s[0])} @ ${fmtNs(s[0])}`];
+    }
+    return null;
+  };
+
+  if (meta.status === 'error') return <div className="page"><ErrorBox error={meta.error} /></div>;
+  const [va, vb] = view;
+
+  return (
+    <div className="page fade-in" style={{ maxWidth: 'none' }}>
+      <div className="page-head">
+        <div>
+          <h1>Timeline</h1>
+          <p className="lead">
+            Thread states from kernel THREAD events, CPU occupancy and interrupts. Scroll to zoom, drag to pan, hover for exact values.
+            {hl && <> The dashed red window is the evidence you opened.</>}
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="ledger muted" style={{ fontSize: 12 }} aria-live="polite">
+            {fmtNs(va)} → {fmtNs(vb)} · {fmtNs(vb - va)} {loading ? '· loading…' : ''}
+          </span>
+          <button className="btn" onClick={() => zoomAt(0.5, LABEL_W + plotW / 2)} aria-label="Zoom in">＋</button>
+          <button className="btn" onClick={() => zoomAt(2, LABEL_W + plotW / 2)} aria-label="Zoom out">－</button>
+          {hl && <button className="btn" onClick={() => setView(clampView(hl[0] - (hl[1] - hl[0]) * 1.2, hl[1] + (hl[1] - hl[0]) * 1.2))}>Fit evidence</button>}
+          <button className="btn" onClick={() => setView([0, duration])}>Whole trace</button>
+        </div>
+      </div>
+
+      <div className="legend" style={{ marginBottom: 10 }}>
+        <span><i style={{ background: STATE_COLOR.RUNNING }} />RUNNING</span>
+        <span><i style={{ background: STATE_COLOR.READY }} />READY (waiting for a CPU)</span>
+        <span><i style={{ background: STATE_COLOR.REPLY }} />SEND / REPLY blocked</span>
+        <span><i style={{ background: STATE_COLOR.RECEIVE }} />RECEIVE blocked</span>
+        <span><i style={{ background: '#2a303c' }} />sleeping / other</span>
+        <span><i style={{ background: '#3ddc97', height: 3 }} />probe span · <span style={{ color: 'var(--crit)' }}>red = over budget</span></span>
+      </div>
+
+      <div className="tl-wrap" ref={wrapRef}>
+        {!data && !err && <div style={{ padding: 16 }}><Skeleton h={320} /></div>}
+        {err && <div style={{ padding: 16 }}><ErrorBox error={err as never} /></div>}
+        {data && (
+          <canvas
+            ref={canvasRef}
+            className="tl-canvas"
+            style={{ height }}
+            tabIndex={0}
+            role="img"
+            aria-label={`Timeline from ${fmtNs(va)} to ${fmtNs(vb)}, ${lanes.length} threads. Use plus and minus to zoom, arrow keys to pan, 0 for the whole trace.`}
+            onKeyDown={(e) => {
+              if (e.key === '+' || e.key === '=') zoomAt(0.6, LABEL_W + plotW / 2);
+              else if (e.key === '-') zoomAt(1.6, LABEL_W + plotW / 2);
+              else if (e.key === 'ArrowLeft') pan(-0.2);
+              else if (e.key === 'ArrowRight') pan(0.2);
+              else if (e.key === '0') setView([0, duration]);
+              else return;
+              e.preventDefault();
+            }}
+            onPointerDown={(e) => {
+              (e.target as HTMLElement).setPointerCapture(e.pointerId);
+              drag.current = { x: e.clientX, view };
+            }}
+            onPointerUp={() => (drag.current = null)}
+            onPointerLeave={() => setTip(null)}
+            onPointerMove={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              if (drag.current) {
+                const dx = e.clientX - drag.current.x;
+                const [a, b] = drag.current.view;
+                const dt = (-dx / plotW) * (b - a);
+                setView(clampView(a + dt, b + dt));
+                setTip(null);
+                return;
+              }
+              const lines = hitTest(e.clientX - r.left, e.clientY - r.top);
+              setTip(lines ? { x: e.clientX - r.left, y: e.clientY - r.top, lines } : null);
+            }}
+            onDoubleClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              zoomAt(0.4, e.clientX - r.left);
+            }}
+          />
+        )}
+        {tip && (
+          <div className="tl-tip" style={{ left: Math.min(tip.x + 14, width - 300), top: tip.y + 14 }}>
+            {tip.lines.map((l, i) => (
+              <div key={i} style={i === 0 ? { color: 'var(--ink)', fontWeight: 600 } : { color: 'var(--ink-2)' }}>{l}</div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
