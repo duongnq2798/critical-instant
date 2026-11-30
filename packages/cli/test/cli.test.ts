@@ -22,3 +22,21 @@ test('gzipped traces load like plain text', () => {
   const r = cli(['analyze', 'examples/traces/qnx80-vbox-regression.txt.gz', '--json'], {});
   assert.equal(JSON.parse(r.stdout).meta.provenance, 'live');
 });
+
+test('live: prints /dev/instant budgets; --fail-on-miss exits 1 on misses; stdin works', () => {
+  const ok = cli(['live', 'examples/live/qnx80-vbox-regression.txt'], {});
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /control_cycle/);
+  assert.match(ok.stdout, /291 of 3001 over 400 µs \(9\.70 %\)/);
+  assert.match(ok.stdout, /1 rejected line/);
+  const gate = cli(['live', 'examples/live/qnx80-vbox-regression.txt', '--fail-on-miss'], {});
+  assert.equal(gate.status, 1);
+  const json = spawnSync(process.execPath, [resolve(ROOT, 'packages/cli/src/main.ts'), 'live', '-', '--json'], {
+    cwd: ROOT, encoding: 'utf8', input: '# Critical Instant live budgets: /dev/instant (instant-rm pid 7, up 1.0 s, p99 over the last 1024 samples)\n# rejected_lines 0\n',
+  });
+  assert.equal(json.status, 0, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout).spans, []);
+  const bad = cli(['live', 'README.md'], {});
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /not \/dev\/instant output/);
+});

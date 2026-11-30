@@ -54,6 +54,7 @@ Critical Instant does that reading deterministically:
 | MCP server — read-only tools for AI assistants, including `window_stats` and `verify_claims` | [`packages/mcp`](packages/mcp) | ✅ tested |
 | Investigator — Claude reads the trace through read-only tools; every factual claim is recomputed by the engine | [`packages/investigate`](packages/investigate) | ✅ tested; 8 of 8 ground-truth scenarios ([eval](docs/evidence/INVESTIGATE_EVAL.md)) |
 | Claude Code skill | [`skills/critical-instant`](skills/critical-instant/SKILL.md) | ✅ |
+| On-target resource manager `/dev/instant` (C, QNX 8.0) | [`runtime/qnx-agent/src/instant_rm.c`](runtime/qnx-agent/src/instant_rm.c) | ✅ built with `qcc` for x86_64 and aarch64le; ✅ ran on QNX 8.0 ([evidence](docs/evidence/QNX_DEV_INSTANT.md)) |
 | On-target probe header + demo workload (C, QNX 8.0) | [`runtime/qnx-agent`](runtime/qnx-agent) | ✅ builds with `qcc` from SDP 8.0 for x86_64 and aarch64le, 0 warnings ([evidence](docs/evidence/QNX_BUILD.md)); ✅ ran on QNX 8.0 (VirtualBox) and captured real traces ([evidence](docs/evidence/QNX_CAPTURE.md)) |
 
 ## Investigate: an AI report where every number is checked
@@ -80,13 +81,32 @@ Investigation of qnx80-vbox-regression.txt.gz (live) vs qnx80-vbox-baseline.txt.
 - **Your own runs** need `ANTHROPIC_API_KEY` in your shell and cost about $0.05–0.25 each (measured on the bundled traces). Tools are read-only and the trace never leaves your machine except as tool results sent to the Claude API.
 - The same verifier is available to any AI assistant through the MCP tool `verify_claims`.
 
+## Live budgets on the target: `/dev/instant`
+
+A trace explains one run in detail. To watch budgets all the time, run `instant-rm` on the target. It is a QNX resource manager that serves `/dev/instant`. Programs report each finished span with one `write()` ([`instant_live.h`](runtime/qnx-agent/include/instant_live.h)), and anyone can read the result:
+
+```
+# on the QNX 8.0 target
+$ ./instant-rm &
+$ ./instant-demo -d 3 -r -L 55 -n 2 -b 700 -i 15000 -w 90
+control: cycles=3001 overruns(>400us)=291 worst=3584 us
+$ cat /dev/instant
+# span                   budget_us     count   misses   miss%    last_us     p99_us     max_us      pid
+  control_cycle                400      3001      291    9.70      374.1      904.1     3584.2  1916956
+
+# on the host: the same table as a CI gate
+$ ssh target cat /dev/instant | instant live - --fail-on-miss    # exit 1 on any miss
+```
+
+On the QNX target, the kernel trace shows `instant-rm` (priority 10) running at priority 50 every time it handled a report: QNX passes the control loop's priority along with its message. Output, trace and measured cost: [evidence](docs/evidence/QNX_DEV_INSTANT.md).
+
 ## Quick start (host: Windows, macOS or Linux)
 
 Requires Node.js ≥ 22.18 (runs TypeScript directly, no build step) and pnpm.
 
 ```sh
 pnpm install
-pnpm test                         # 51 tests: parser (incl. a real QNX 8.0 trace), engine, verifier, investigator, CLI, API, MCP
+pnpm test                         # 55 tests: parser (incl. a real QNX 8.0 trace), engine, verifier, investigator, CLI, API, MCP
 node packages/cli/src/main.ts sample            # writes examples/traces/synthetic-*.txt
 node packages/cli/src/main.ts analyze examples/traces/synthetic-regression.txt
 pnpm build:web && pnpm api        # open http://127.0.0.1:8787

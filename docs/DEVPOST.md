@@ -50,6 +50,7 @@ Critical Instant then:
 - **Gates CI.** `instant compare baseline.txt candidate.txt` matches threads across boots and exits with code 1 on a timing regression.
 - **Shows it all in a web workspace.** It has a budget line (one bar per instance against the budget), a zoomable timeline of thread states, CPUs and interrupts, per-thread latency, and the regression gate.
 - **Investigates with AI, and checks every claim.** `instant investigate` lets Claude walk the trace through read-only tools and write a cause report. Every factual claim in the report carries an assertion (a thread's READY time in a window, a span's duration, a miss count, who preempted whom) that the engine recomputes from the trace. It is marked verified, contradicted (with the real value) or not checkable. A wrong number is struck through, not hidden. The summary, the cause statement and the interpretation are Claude’s own words and are labelled "not checked".
+- **Watches budgets live on the target.** `instant-rm` is a QNX resource manager that serves `/dev/instant`. Instrumented programs report each finished span with one `write()`, and `cat /dev/instant` prints count, misses, p99 and max per span. No trace session is needed. On the host, `ssh target cat /dev/instant | instant live - --fail-on-miss` turns it into a gate.
 - **Answers AI assistants** through a read-only MCP server (including `verify_claims`) and a Claude Code skill.
 
 Every finding states its confidence and why. Every screen and report labels where the trace came from: **QNX capture** or **synthetic**.
@@ -66,6 +67,7 @@ Every finding states its confidence and why. Every screen and report labels wher
   - `claude-opus-5-5` with adaptive thinking, run through the Anthropic SDK's Tool Runner.
   - Its tools are the engine's own query functions. The last tool, `submit_report`, runs the verifier and allows one correction round.
   - The web timeline's A/B cursor readout uses the same `window_stats` code. What you measure by hand and what the AI claims cannot disagree.
+- **Resource manager (C, QNX 8.0):** `instant-rm` uses the `iofunc`/`dispatch` framework (`resmgr_attach`, `io_read`, `io_write`) to register `/dev/instant`.
 - **Real target:** we installed QNX SDP 8.0 and built a QNX 8.0 x86_64 image with `mkqnximage`. We booted it in VirtualBox and captured two 4-second traces with the instrumented kernel. Both are committed to the repo and load in the web app.
 
 ## Challenges we ran into
@@ -89,6 +91,7 @@ On the real QNX 8.0 captures:
   - sensor thread READY latency p99: 180.7 µs → 2.80 ms.
 - Regression run: of 416 budget misses, 9 overlap silent gaps and are reported as unobserved. The worst instance (106.14 ms) is one of them. The worst observed miss (4.94 ms) is shown with its state breakdown and the threads that ran beside it.
 - The tool says what it does not know, instead of inventing a cause.
+- `/dev/instant` on the same target agreed exactly with the demo's own counters: 3001 cycles, 291 misses, worst 3584 µs. The kernel trace shows QNX priority inheritance at work. `instant-rm` runs at priority 10, yet it handled all 1064 reports at priority 50, the control loop's priority ([evidence](evidence/QNX_DEV_INSTANT.md)).
 
 The AI investigator, measured ([evidence](evidence/INVESTIGATE_EVAL.md)):
 
@@ -162,6 +165,7 @@ Critical Instant is a host-based tool for QNX 8.0 development, and its on-target
 - **mkqnximage:** builds the QNX 8.0 x86_64 VirtualBox image used for the captures.
 - **Instrumented kernel + tracelogger + traceprinter (System Analysis Toolkit):** produce the kernel traces that are the tool's input (`runtime/qnx-agent/scripts/instant-capture.sh`). Two real captures are committed: `examples/traces/qnx80-vbox-*.txt.gz`.
 - **TraceEvent user events:** `runtime/qnx-agent/include/instant_probe.h` wraps `TraceEvent(_NTO_TRACE_INSERTUSRSTREVENT, …)` to mark the start, end and budget of a deadline-bound code path.
+- **Resource manager:** `runtime/qnx-agent/src/instant_rm.c` registers `/dev/instant` with `resmgr_attach` and the `iofunc`/`dispatch` layer, and serves reads and writes. It ran on the QNX 8.0 target (docs/evidence/QNX_DEV_INSTANT.md).
 - **Neutrino message passing:** the demo's control loop calls a sensor server with `ChannelCreate` / `ConnectAttach` / `MsgSend` / `MsgReceive` / `MsgReply`; the analysis attributes SEND/REPLY-blocked time.
 - **Kernel trace semantics on the host:** `packages/trace-engine/src/parse.ts` parses traceprinter output (64-bit cycle counters, multi-line parameters); `model.ts` rebuilds thread states from `THREAD` events and reads QNX 8.0's `PROCESS:PROCTHREAD_NAME` and `INTERRUPT:INT_DELIVER` events.
 - **Results on the real traces:** `instant compare` fails the regression with exit code 1 (control_cycle budget violation rate 7.0 % → 14.1 %), and the `trace-gaps` rule reports the time the VM was descheduled.

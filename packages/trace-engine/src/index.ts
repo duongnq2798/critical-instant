@@ -16,3 +16,5 @@ export { windowStats, resolveThread, spanInstances, threadStates, threadMetricsO
 export type { QueryContext, WindowStats, WindowThreadRow } from './query.ts';
 export { verifyAssertion, ASSERTION_SCHEMA } from './verify.ts';
 export type { Assertion, Verdict, StateBucket } from './verify.ts';
+export { parseLiveBudgets, LiveParseError } from './live.ts';
+export type { LiveBudgets, LiveSpan } from './live.ts';
