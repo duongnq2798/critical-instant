@@ -45,3 +45,20 @@ test('MCP handshake, tools, and sandboxed file access', async () => {
     s.close();
   }
 });
+
+test('window_stats and verify_claims over MCP', async () => {
+  const s = session();
+  const path = 'examples/traces/synthetic-regression.txt';
+  try {
+    const w = await s.rpc('tools/call', { name: 'window_stats', arguments: { path, from_ns: 0, to_ns: 50_000_000 } });
+    assert.ok(JSON.parse(w.result.content[0].text).threads.length > 0);
+    const v = await s.rpc('tools/call', { name: 'verify_claims', arguments: { path, claims: [{ type: 'unobserved', from: 0, to: 1_000_000, ns: 0 }, { type: 'span_count', span: 'nope', field: 'count', value: 1 }] } });
+    const vs = JSON.parse(v.result.content[0].text);
+    assert.equal(vs[0].status, 'verified');
+    assert.equal(vs[1].status, 'unverifiable');
+    const bad = await s.rpc('tools/call', { name: 'window_stats', arguments: { path, from_ns: 10, to_ns: 5 } });
+    assert.equal(bad.result.isError, true);
+  } finally {
+    s.close();
+  }
+});

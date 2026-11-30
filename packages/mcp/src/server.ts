@@ -10,7 +10,8 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { analyzeTrace, compareAnalyses, fmtNs, parseTraceText, renderMarkdownReport, threadLabel, whoRan } from '../../trace-engine/src/index.ts';
+import { ASSERTION_SCHEMA, analyzeTrace, compareAnalyses, fmtNs, parseTraceText, renderMarkdownReport, threadLabel, verifyAssertion, whoRan, windowStats } from '../../trace-engine/src/index.ts';
+import type { Assertion } from '../../trace-engine/src/index.ts';
 
 const ROOTS = (process.env.INSTANT_MCP_ROOTS ?? process.cwd()).split(delimiter).filter(Boolean).map((r) => realpathSync(resolve(r)));
 const MAX = 256 * 1024 * 1024;
@@ -65,6 +66,16 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { baseline: pathProp, candidate: pathProp, tolerance: { type: 'number', description: 'Relative change counted as regression, default 0.2' } }, required: ['baseline', 'candidate'] },
   },
   {
+    name: 'window_stats',
+    description: 'For a time window: ns each thread spent RUNNING, READY, SEND/REPLY-blocked; per-CPU occupancy and top threads; unobserved (no-event) ns. Times are ns from trace start.',
+    inputSchema: { type: 'object', properties: { path: pathProp, from_ns: { type: 'number' }, to_ns: { type: 'number' } }, required: ['path', 'from_ns', 'to_ns'] },
+  },
+  {
+    name: 'verify_claims',
+    description: 'Recompute typed claims about a trace and return verified / contradicted / unverifiable for each, with the actual value. Use before stating timing facts.',
+    inputSchema: { type: 'object', properties: { path: pathProp, baseline: { ...pathProp, description: 'Optional baseline trace, needed for metric_delta claims' }, claims: { type: 'array', items: ASSERTION_SCHEMA } }, required: ['path', 'claims'] },
+  },
+  {
     name: 'trace_report',
     description: 'Markdown evidence report for a trace (returned as text, nothing is written to disk).',
     inputSchema: { type: 'object', properties: { path: pathProp }, required: ['path'] },
@@ -74,6 +85,17 @@ const TOOLS = [
 type Args = Record<string, unknown>;
 function call(name: string, a: Args): unknown {
   switch (name) {
+    case 'window_stats': {
+      const { model } = load(a.path);
+      return windowStats(model, Number(a.from_ns), Number(a.to_ns));
+    }
+    case 'verify_claims': {
+      if (!Array.isArray(a.claims)) throw new Error('claims must be an array');
+      const x = load(a.path);
+      const b = a.baseline ? load(a.baseline) : undefined;
+      const ctx = { name: String(a.path), ...x, baseline: b ? { name: String(a.baseline), ...b } : undefined };
+      return (a.claims as Assertion[]).map((c) => ({ claim: c, ...verifyAssertion(ctx, c) }));
+    }
     case 'analyze_trace': {
       const { analysis: x } = load(a.path);
       return {
