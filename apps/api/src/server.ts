@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { extname, join, resolve, dirname } from 'node:path';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { analyzeTrace, compareAnalyses, parseTraceText, renderComparisonMarkdown, renderMarkdownReport, simulate, SCENARIOS, timelineWindow, histogram } from '../../../packages/trace-engine/src/index.ts';
+import { analyzeTrace, compareAnalyses, parseTraceText, renderComparisonMarkdown, renderMarkdownReport, simulate, SCENARIOS, timelineWindow, histogram, windowStats, QueryError } from '../../../packages/trace-engine/src/index.ts';
+import { investigate, isCredentialError } from '../../../packages/investigate/src/index.ts';
 import type { Analysis, TraceModel, Provenance } from '../../../packages/trace-engine/src/index.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -179,6 +180,27 @@ function rateLimiter(limitPerMin: number) {
   };
 }
 
+/** Recorded runs shipped in examples/investigations (always marked recorded) plus runs made by this server, newest first. */
+type RunFile = { id: string; startedAt: string; steps?: unknown; recorded?: boolean; [k: string]: unknown };
+function listRuns(dataDir: string): RunFile[] {
+  const read = (dir: string, recorded: boolean): RunFile[] => {
+    if (!existsSync(dir)) return [];
+    const out: RunFile[] = [];
+    for (const f of readdirSync(dir)) {
+      if (!f.endsWith('.json')) continue;
+      try {
+        const r = JSON.parse(readFileSync(join(dir, f), 'utf8')) as RunFile;
+        if (typeof r.id === 'string' && /^[\w-]+$/.test(r.id)) out.push(recorded ? { ...r, recorded: true } : r);
+      } catch {
+        // skip unreadable files
+      }
+    }
+    return out;
+  };
+  return [...read(join(ROOT, 'examples', 'investigations'), true), ...read(join(dataDir, 'investigations'), false)]
+    .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
+}
+
 export interface AppOptions {
   dataDir?: string;
   token?: string;
@@ -252,7 +274,17 @@ export function createApp(opts: AppOptions = {}) {
         if (url.searchParams.get('format') === 'md') return send(res, 200, renderComparisonMarkdown(cmp), 'text/markdown');
         return send(res, 200, { base: summary(a), candidate: summary(b), comparison: cmp });
       }
-      const m = /^\/api\/traces\/([\w-]+)(?:\/(timeline|report\.md|latency|raw|spans))?$/.exec(p);
+      if (p === '/api/investigations' && req.method === 'GET') {
+        const items = listRuns(store.dir).map(({ steps: _steps, ...rest }) => rest);
+        return send(res, 200, { items });
+      }
+      const inv = /^\/api\/investigations\/([^/]+)$/.exec(p);
+      if (inv && req.method === 'GET') {
+        const run = /^[\w-]+$/.test(inv[1]) ? listRuns(store.dir).find((r) => r.id === inv[1]) : undefined;
+        if (!run) throw new HttpError(404, 'not-found', 'investigation not found');
+        return send(res, 200, run);
+      }
+      const m = /^\/api\/traces\/([\w-]+)(?:\/(timeline|report\.md|latency|raw|spans|window|investigate))?$/.exec(p);
       if (m) {
         const rec = store.records.get(m[1]);
         if (!rec) throw new HttpError(404, 'not-found', `trace ${m[1]} not found`);
@@ -264,7 +296,25 @@ export function createApp(opts: AppOptions = {}) {
           for (const ext of ['json', 'txt']) rmSync(join(store.dir, 'traces', `${rec.id}.${ext}`), { force: true });
           return send(res, 200, { deleted: rec.id });
         }
-        if (req.method !== 'GET') throw new HttpError(405, 'method', 'Method not allowed');
+        if (sub === 'investigate' && req.method === 'POST') {
+          if (!process.env.ANTHROPIC_API_KEY) throw new HttpError(503, 'no-credentials', 'Set ANTHROPIC_API_KEY for the API process to run live investigations');
+          const b = url.searchParams.get('baseline');
+          const brec = b ? store.records.get(b) : undefined;
+          if (b && !brec) throw new HttpError(400, 'bad-request', `baseline ${b} not found`);
+          let run;
+          try {
+            run = await investigate({
+              ctx: { name: rec.id, model: getModel(store, rec.id), analysis: rec.analysis, baseline: brec ? { name: brec.id, model: getModel(store, brec.id), analysis: brec.analysis } : undefined },
+            });
+          } catch (e) {
+            if (isCredentialError(e)) throw new HttpError(503, 'no-credentials', 'The API key was rejected; set a valid ANTHROPIC_API_KEY for the API process');
+            throw e;
+          }
+          mkdirSync(join(store.dir, 'investigations'), { recursive: true });
+          writeFileSync(join(store.dir, 'investigations', `${run.id}.json`), JSON.stringify(run));
+          return send(res, 200, run);
+        }
+        if (req.method !== 'GET' || sub === 'investigate') throw new HttpError(405, 'method', 'Method not allowed');
         if (!sub) return send(res, 200, { ...summary(rec), analysis: rec.analysis });
         if (sub === 'report.md') return send(res, 200, renderMarkdownReport(rec.analysis, `Critical Instant report — ${rec.name}`), 'text/markdown');
         if (sub === 'raw') return send(res, 200, readFileSync(join(store.dir, 'traces', `${rec.id}.txt`), 'utf8').slice(0, 2_000_000), 'text/plain');
@@ -275,6 +325,14 @@ export function createApp(opts: AppOptions = {}) {
           if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) throw new HttpError(400, 'bad-range', 'from/to must be numbers with to > from (ns)');
           const minNs = Math.max(0, (to - from) / 4000);
           return send(res, 200, timelineWindow(model, from, to, minNs));
+        }
+        if (sub === 'window') {
+          try {
+            return send(res, 200, windowStats(model, Number(url.searchParams.get('from')), Number(url.searchParams.get('to'))));
+          } catch (e) {
+            if (e instanceof QueryError) throw new HttpError(400, 'bad-range', e.message);
+            throw e;
+          }
         }
         if (sub === 'spans') {
           // Every probe span instance, compact: [start, duration] per span name+thread.

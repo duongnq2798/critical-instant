@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/server.ts';
@@ -77,5 +77,56 @@ test('read-only demo mode blocks writes and rate limit returns 429', async () =>
     assert.equal(last, 429);
   } finally {
     srv.close();
+  }
+});
+
+async function withApp(opts: { readOnly?: boolean }, fn: (base: string, dataDir: string) => Promise<void>) {
+  const dataDir = mkdtempSync(join(tmpdir(), 'obs-'));
+  const { handler } = createApp({ dataDir, readOnly: opts.readOnly });
+  const srv = createServer((q, r) => void handler(q, r));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const port = (srv.address() as { port: number }).port;
+  try { await fn(`http://127.0.0.1:${port}`, dataDir); } finally { srv.close(); }
+}
+
+test('window endpoint returns per-thread state time; bad windows are 400', async () => {
+  await withApp({}, async (base) => {
+    const r = await fetch(`${base}/api/traces/sample-regression/window?from=0&to=20000000`);
+    assert.equal(r.status, 200);
+    assert.ok((await r.json()).threads.length > 0);
+    assert.equal((await fetch(`${base}/api/traces/sample-regression/window?from=5&to=1`)).status, 400);
+  });
+});
+
+test('recorded investigations are listed and served; ids are validated', async () => {
+  await withApp({}, async (base, dataDir) => {
+    mkdirSync(join(dataDir, 'investigations'), { recursive: true });
+    const run = { version: 1, id: 'run-test-1', trace: { name: 'sample-regression', provenance: 'synthetic' }, baseline: null, model: 'm', startedAt: '2026-12-01T00:00:00Z', finishedAt: '', recorded: false, steps: [{ i: 1 }], report: null, stopReason: 'x', usage: { costUsd: 0 } };
+    writeFileSync(join(dataDir, 'investigations', 'run-test-1.json'), JSON.stringify(run));
+    const list = await (await fetch(`${base}/api/investigations`)).json();
+    const item = list.items.find((x: { id: string }) => x.id === 'run-test-1');
+    assert.ok(item, 'run listed');
+    assert.equal(item.steps, undefined, 'list items carry no steps');
+    const one = await (await fetch(`${base}/api/investigations/run-test-1`)).json();
+    assert.equal(one.steps.length, 1);
+    assert.equal((await fetch(`${base}/api/investigations/nope`)).status, 404);
+    assert.equal((await fetch(`${base}/api/investigations/..%2F..%2Fpackage`)).status, 404);
+  });
+});
+
+test('live investigation: refused in read-only mode, 503 without credentials', async () => {
+  await withApp({ readOnly: true }, async (base) => {
+    assert.equal((await fetch(`${base}/api/traces/sample-regression/investigate`, { method: 'POST' })).status, 403);
+  });
+  const saved = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  try {
+    await withApp({}, async (base) => {
+      const r = await fetch(`${base}/api/traces/sample-regression/investigate`, { method: 'POST' });
+      assert.equal(r.status, 503);
+      assert.equal((await r.json()).error.code, 'no-credentials');
+    });
+  } finally {
+    if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved;
   }
 });

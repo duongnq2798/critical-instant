@@ -21,6 +21,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@critical-instant/investigate':
+        specifier: workspace:*
+        version: link:../../packages/investigate
       '@critical-instant/trace-engine':
         specifier: workspace:*
         version: link:../../packages/trace-engine
