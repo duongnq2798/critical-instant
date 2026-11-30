@@ -118,7 +118,8 @@ function RunView({ run, open }: { run: InvestigationRun; open: (w: [number, numb
       )}
       {r && (
         <section className="scope inv-report" aria-labelledby="inv-h">
-          <h2 id="inv-h" className="inv-summary">{r.summary}</h2>
+          <h2 id="inv-h" className="inv-h">Report</h2>
+          <p className="inv-summary">{r.summary}</p>
           <p className="inv-cause">
             <span className="tag tag-warn">{r.cause.category.replace('_', ' ')}</span> {r.cause.statement}
           </p>
