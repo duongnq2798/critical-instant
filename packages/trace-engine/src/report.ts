@@ -45,6 +45,12 @@ export function renderMarkdownReport(a: Analysis, title = 'Critical Instant trac
   for (const t of a.threads.filter((t) => !t.idle).slice(0, 15)) L.push(`| ${t.label} | ${t.prio ?? '—'} | ${t.cpuPct.toFixed(1)} | ${fmtNs(t.readyLatency.p99)} | ${fmtNs(t.readyLatency.max)} | ${t.switchesIn} |`);
   L.push('');
 
+  if (a.ipc?.length) {
+    L.push('## Message passing (paired from COMM events)', '', '| Client | Server | n | Round trip p50 | p99 | max | Send→receive p99 | MsgError |', '|---|---|---|---|---|---|---|---|');
+    for (const p of a.ipc.slice(0, 15)) L.push(`| ${p.clientLabel} | ${p.serverLabel} | ${p.count} | ${fmtNs(p.roundTrip.p50)} | ${fmtNs(p.roundTrip.p99)} | ${fmtNs(p.roundTrip.max)} | ${fmtNs(p.queue.p99)} | ${p.errors} |`);
+    L.push('');
+  }
+
   L.push('## CPUs', '', '| CPU | Busy | Peak window | Switches |', '|---|---|---|---|');
   for (const c of a.cpus) L.push(`| ${c.cpu} | ${c.busyPct.toFixed(1)}% | ${c.peakWindowPct.toFixed(1)}% | ${c.switches} |`);
   L.push('');

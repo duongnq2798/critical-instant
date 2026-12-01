@@ -10,7 +10,11 @@ export interface TimelineData {
   spans: { name: string; key: string; start: number; end: number }[];
   /** Unobserved stretches (no events on any CPU) clipped to the window. */
   gaps: [number, number][];
+  /** Message exchanges overlapping the window: [send, receive, reply, client, server] (null = not in the trace). Capped. */
+  messages: [number, number | null, number | null, string, string | null][];
 }
+
+const MAX_MESSAGES = 4000;
 
 /**
  * Extract a window of the model for rendering. Segments shorter than `minNs`
@@ -41,5 +45,12 @@ export function timelineWindow(model: TraceModel, a = model.start, b = model.end
   const interrupts = model.interrupts.filter((i) => i.end >= a && i.start <= b).map((i) => [i.start, i.end, i.cpu, i.vector] as [number, number, number, string]);
   const spans = model.spans.filter((s) => s.end >= a && s.start <= b).map((s) => ({ name: s.name, key: s.key, start: s.start, end: s.end }));
   const gaps = model.gaps.filter((g) => g.end >= a && g.start <= b).map((g) => [Math.max(a, g.start), Math.min(b, g.end)] as [number, number]);
-  return { start: a, end: b, lanes, cpus, interrupts, spans, gaps };
+  const messages: TimelineData['messages'] = [];
+  for (const m of model.messages ?? []) {
+    if (m.send > b) break;
+    if (m.lost || (m.reply ?? model.end) < a) continue;
+    messages.push([m.send, m.receive, m.reply, m.client, m.server]);
+    if (messages.length >= MAX_MESSAGES) break;
+  }
+  return { start: a, end: b, lanes, cpus, interrupts, spans, gaps, messages };
 }

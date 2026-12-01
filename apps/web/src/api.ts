@@ -10,12 +10,15 @@ export interface Finding {
 }
 export interface ThreadMetrics { key: string; label: string; pid: number; tid: number; prio: number | null; idle: boolean; runNs: number; cpuPct: number; readyNs: number; blockedNs: Record<string, number>; switchesIn: number; readyLatency: Stats }
 export interface SpanMetrics { name: string; thread: string; stats: Stats; budgetNs: number | null; violations: number; violationRate: number; periodJitter: Stats | null }
+export interface IpcPair { client: string; server: string; clientLabel: string; serverLabel: string; count: number; errors: number; roundTrip: Stats; queue: Stats }
 export interface CpuMetrics { cpu: number; busyPct: number; peakWindowPct: number; peakWindowStart: number; switches: number }
 export interface Analysis {
   meta: { provenance: Provenance; note: string | null; sysname: string | null; cpuCount: number; durationNs: number; eventCount: number; threadCount: number; cyclesPerSec: number | null; silentNs: number };
   threads: ThreadMetrics[]; cpus: CpuMetrics[]; spans: SpanMetrics[];
   interrupts: { vector: string; count: number; ratePerSec: number; duration: Stats }[];
   kernelCalls: { call: string; count: number; duration: Stats }[];
+  /** Client -> server message-passing pairs from COMM events. Absent in analyses stored by older versions. */
+  ipc?: IpcPair[];
   findings: Finding[];
   diagnostics: { level: string; code: string; message: string; line?: number }[];
   assumptions: string[];
@@ -33,6 +36,8 @@ export interface TimelineData {
   spans: { name: string; key: string; start: number; end: number }[];
   /** Unobserved stretches (no events on any CPU) inside the window. */
   gaps: [number, number][];
+  /** Message exchanges paired from COMM events: [send, receive, reply, client, server] (null = not in the trace). Absent from older servers. */
+  messages?: [number, number | null, number | null, string, string | null][];
 }
 export interface SpanInstances { start: number; end: number; groups: { name: string; thread: string; budgetNs: number | null; items: [number, number][] }[]; gaps: [number, number][] }
 export interface MetricDelta { subject: string; metric: string; baseline: number; candidate: number; delta: number; ratio: number | null; unit: 'ns' | '%' | 'count' | 'ratio'; regression: boolean; improvement: boolean }

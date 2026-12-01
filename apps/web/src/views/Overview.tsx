@@ -5,6 +5,9 @@ import { Empty, ErrorBox, Loading, fmtInt, fmtNs, useAsync } from '../lib.tsx';
 import { BudgetStrip } from '../components/BudgetStrip.tsx';
 import { FindingCard } from '../components/FindingCard.tsx';
 
+/** "instant-demo/control [794651:3]" -> "instant-demo/control"; the full label stays in the row's tooltip. */
+const shortLabel = (l: string) => l.replace(/\s*\[\d+:\d+\]$/, '');
+
 function healthTone(h: number) {
   return h >= 85 ? 'var(--ok)' : h >= 60 ? 'var(--warn)' : 'var(--crit)';
 }
@@ -123,6 +126,33 @@ export function Overview({ id }: { id: string }) {
                   </div>
                 </div>
               ))}
+            </div>
+          </section>
+
+          <section className="card" aria-labelledby="ipc-h">
+            <div className="card-head"><h2 id="ipc-h">Message passing</h2><span className="muted" style={{ fontSize: 12 }}>client → server · round trip</span></div>
+            <div className="card-body" style={{ paddingTop: 6 }}>
+              {(a.ipc ?? []).length > 0 ? (
+                <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                  {(a.ipc ?? []).slice(0, 6).map((p) => (
+                    <li
+                      key={p.client + p.server}
+                      title={`${p.clientLabel} → ${p.serverLabel}: p50 ${fmtNs(p.roundTrip.p50)}, max ${fmtNs(p.roundTrip.max)}, send→receive p99 ${fmtNs(p.queue.p99)}${p.errors ? `, ${p.errors} MsgError` : ''}`}
+                      style={{ padding: '7px 0', borderTop: '1px solid var(--line)', fontSize: 12, overflowWrap: 'anywhere' }}
+                    >
+                      <div className="ledger">{shortLabel(p.clientLabel)}</div>
+                      <div className="ledger ink2">→ {shortLabel(p.serverLabel)}</div>
+                      <div className="ledger muted" style={{ marginTop: 2 }}>
+                        {fmtInt(p.count)} msg · {p.roundTrip.count ? <>p99 <span className="ink2">{fmtNs(p.roundTrip.p99)}</span></> : 'no reply in trace'}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : a.ipc === undefined ? (
+                <p className="muted" style={{ fontSize: 13, margin: 0 }}>This analysis was saved by an older version, before message pairing. Add the trace again to pair each client with its server.</p>
+              ) : (
+                <p className="muted" style={{ fontSize: 13, margin: 0 }}>No COMM events in this trace. Capture with the COMM class to pair each client with its server exactly.</p>
+              )}
             </div>
           </section>
 

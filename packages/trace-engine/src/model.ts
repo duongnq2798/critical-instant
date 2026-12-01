@@ -1,4 +1,4 @@
-import type { InterruptInstance, Interval, KernelCallInstance, ParsedTrace, RunSlice, SpanInstance, ThreadInfo, TraceModel } from './types.ts';
+import type { InterruptInstance, Interval, KernelCallInstance, MessageExchange, ParsedTrace, RunSlice, SpanInstance, ThreadInfo, TraceModel } from './types.ts';
 
 /**
  * Critical Instant user-event protocol (emitted by runtime/qnx-agent/instant_probe.h via
@@ -53,6 +53,22 @@ export function buildModel(trace: ParsedTrace): TraceModel {
   const intStack: { vector: string; start: number }[][] = Array.from({ length: cpuCount }, () => []);
   const kernelCalls: KernelCallInstance[] = [];
   const kcOpen: ({ call: string; start: number; key: string | null } | null)[] = new Array(cpuCount).fill(null);
+  const messages: MessageExchange[] = [];
+  const msgByClient = new Map<string, MessageExchange>();
+  const msgByRcvid = new Map<string, MessageExchange>();
+  const orphanSnd: (MessageExchange | null)[] = new Array(cpuCount).fill(null);
+  const openExchange = (m: MessageExchange, client: string) => {
+    // One message in flight per client thread: an earlier one still open lost its end
+    // (for example its REPLY_MESSAGE was in a dropped trace buffer).
+    const prev = msgByClient.get(client);
+    if (prev) {
+      prev.lost = true;
+      if (msgByRcvid.get(prev.rcvid) === prev) msgByRcvid.delete(prev.rcvid);
+    }
+    m.client = client;
+    messages.push(m);
+    msgByClient.set(client, m);
+  };
 
   const getThread = (pid: number, tid: number): ThreadInfo => {
     const key = threadKey(pid, tid);
@@ -99,6 +115,44 @@ export function buildModel(trace: ParsedTrace): TraceModel {
         if (state === 'DESTROY' || state === 'DEAD') continue;
         current.set(t.key, { state, start: e.t, end: end, cpu: e.cpu, open: true, seq: e.seq });
         if (state === 'RUNNING') running[e.cpu] = t.key;
+        // A send logged while this CPU's running thread was unknown (trace start) belongs to the
+        // thread that blocks in SEND or REPLY next on the same CPU.
+        const orphan = orphanSnd[e.cpu];
+        if (orphan) {
+          orphanSnd[e.cpu] = null;
+          if (state === 'SEND' || state === 'REPLY') openExchange(orphan, t.key);
+        }
+      }
+      continue;
+    }
+
+    // Message passing (COMM class). SND_MESSAGE is logged on the client's CPU while the client runs,
+    // with the rcvid and the server *process*; REC_MESSAGE on the server's CPU while the receiving
+    // thread runs; REPLY_MESSAGE / MSG_ERROR name the client thread. A client thread has at most one
+    // message in flight, so replies pair by client; receives pair by rcvid.
+    if (e.cls === 'COMM') {
+      if (e.ev === 'SND_MESSAGE' && pid !== null && e.args['rcvid']) {
+        const m: MessageExchange = { client: '', server: null, serverPid: pid, rcvid: e.args['rcvid'], send: e.t, receive: null, reply: null, error: false, lost: false };
+        msgByRcvid.set(m.rcvid, m);
+        const client = running[e.cpu];
+        if (client) openExchange(m, client);
+        else orphanSnd[e.cpu] = m;
+      } else if (e.ev === 'REC_MESSAGE' && e.args['rcvid']) {
+        const m = msgByRcvid.get(e.args['rcvid']);
+        if (m && m.receive === null) {
+          m.receive = e.t;
+          m.server = running[e.cpu] ?? null;
+          msgByRcvid.delete(m.rcvid);
+        }
+      } else if ((e.ev === 'REPLY_MESSAGE' || e.ev === 'MSG_ERROR') && pid !== null && tid !== null) {
+        const key = threadKey(pid, tid);
+        const m = msgByClient.get(key);
+        if (m) {
+          m.reply = e.t;
+          m.error = e.ev === 'MSG_ERROR';
+          msgByClient.delete(key);
+          if (msgByRcvid.get(m.rcvid) === m) msgByRcvid.delete(m.rcvid);
+        }
       }
       continue;
     }
@@ -194,7 +248,7 @@ export function buildModel(trace: ParsedTrace): TraceModel {
     if (events[i].t - events[i - 1].t >= GAP_NS) gaps.push({ start: events[i - 1].t, end: events[i].t });
   }
 
-  return { start, end, duration: end - start, cpuCount, threads, runByCpu, spans, budgets, interrupts, kernelCalls, gaps, assumptions };
+  return { start, end, duration: end - start, cpuCount, threads, runByCpu, spans, budgets, interrupts, kernelCalls, messages, gaps, assumptions };
 }
 
 /** Threads (non-idle) that ran on any CPU during [a, b], with overlap time. */

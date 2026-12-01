@@ -36,7 +36,7 @@ runtime/qnx-agent (C, on target)        packages/trace-engine (TypeScript, host)
 | `scheduling-latency` | READY→RUNNING p99 / max | info for below-median-priority threads without spans; critical at ≥ 2.5× threshold |
 | `priority-anomaly` | lower-priority thread ran while a higher one was READY | warning, 60 % confidence (runmask not visible in trace) |
 | `starvation` | continuous READY ≥ 5 ms | warning |
-| `ipc-blocking` | SEND+REPLY-blocked ≥ 25 % of active time | info, likely server inferred |
+| `ipc-blocking` | SEND+REPLY-blocked ≥ 25 % of active time | info; server paired exactly from COMM events (rcvid), else inferred from co-running threads at lower confidence |
 | `cpu-saturation` | a 10 ms window ≥ 95 % busy | info/warning |
 | `release-jitter` | start-to-start deviation of periodic spans | info |
 | `interrupt-latency` | INT_ENTR→INT_EXIT ≥ 50 µs | info/warning |

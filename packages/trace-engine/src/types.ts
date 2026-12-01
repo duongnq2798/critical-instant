@@ -111,6 +111,26 @@ export interface KernelCallInstance {
   end: number;
 }
 
+/**
+ * One message-passing exchange, paired from COMM class events: SND_MESSAGE (client's CPU, rcvid,
+ * pid = server process), REC_MESSAGE (server's CPU, same rcvid) and REPLY_MESSAGE / MSG_ERROR
+ * (tid + pid of the client). Pulses are not exchanges and are not recorded here.
+ */
+export interface MessageExchange {
+  client: string; // pid:tid
+  /** Receiving server thread (pid:tid); null when the message was never received in the trace. */
+  server: string | null;
+  serverPid: number;
+  rcvid: string;
+  send: number; // ns
+  receive: number | null;
+  reply: number | null;
+  /** Unblocked with MsgError() instead of MsgReply(). */
+  error: boolean;
+  /** The trace lost this exchange's end: the client sent again before a reply was seen. */
+  lost: boolean;
+}
+
 export interface TraceModel {
   start: number;
   end: number;
@@ -123,6 +143,8 @@ export interface TraceModel {
   budgets: Map<string, number>; // span name -> budget ns
   interrupts: InterruptInstance[];
   kernelCalls: KernelCallInstance[];
+  /** Message-passing exchanges in send order (empty when the COMM class was not captured). */
+  messages: MessageExchange[];
   /** Stretches with no events on any CPU (unobserved time), sorted by start. */
   gaps: { start: number; end: number }[];
   assumptions: string[];
@@ -191,6 +213,23 @@ export interface SpanMetrics {
   periodJitter: Stats | null;
 }
 
+export interface IpcPair {
+  client: string; // pid:tid
+  server: string; // pid:tid of the receiving thread
+  clientLabel: string;
+  serverLabel: string;
+  /** Exchanges received by the server in the trace. */
+  count: number;
+  /** Exchanges that ended with MsgError(). */
+  errors: number;
+  /** Send to reply, for replied exchanges with no silent gap inside (unobserved time is not attributed). */
+  roundTrip: Stats;
+  /** Replied exchanges left out of roundTrip because a silent gap falls inside them. */
+  unobserved: number;
+  /** Send to receive: how long the message waited for the server to pick it up (client SEND-blocked). */
+  queue: Stats;
+}
+
 export interface CpuMetrics {
   cpu: number;
   busyPct: number;
@@ -217,6 +256,8 @@ export interface Analysis {
   spans: SpanMetrics[];
   interrupts: { vector: string; count: number; ratePerSec: number; duration: Stats }[];
   kernelCalls: { call: string; count: number; duration: Stats }[];
+  /** Client -> server message-passing pairs from COMM events, busiest first. Absent in older analyses. */
+  ipc: IpcPair[];
   findings: Finding[];
   diagnostics: Diagnostic[];
   assumptions: string[];

@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { analyzeTrace, parseTraceText, simulate, SCENARIOS } from '../../trace-engine/src/index.ts';
 import type { QueryContext } from '../../trace-engine/src/index.ts';
@@ -32,6 +33,26 @@ test('tools return errors as results, never throw', () => {
   const w = runTool(ctx, 'window_stats', { from_ns: 0, to_ns: 20_000_000 });
   assert.equal(w.ok, true);
   assert.deepEqual(w.window, [0, 20_000_000]);
+});
+
+test('message_pairs: exact client -> server pairs from COMM events, filterable by thread', () => {
+  const none = JSON.parse(runTool(ctx, 'message_pairs', {}).content);
+  assert.deepEqual(none.pairs, []);
+  assert.match(none.note, /COMM/);
+  const txt = readFileSync(new URL('../../../examples/traces/qnx80-vbox-excerpt.txt', import.meta.url), 'utf8');
+  const real: QueryContext = { name: 'excerpt', ...analyzeTrace(parseTraceText(txt)) };
+  const all = JSON.parse(runTool(real, 'message_pairs', {}).content);
+  assert.ok(all.pairs.length > 0);
+  const ctl = all.pairs.find((p: { clientLabel: string }) => p.clientLabel.startsWith('instant-demo/control'));
+  assert.ok(ctl && ctl.serverLabel.startsWith('instant-demo/sensor') && ctl.count > 0 && ctl.roundTrip.p99 > 0);
+  const only = JSON.parse(runTool(real, 'message_pairs', { thread: ctl.server }).content);
+  assert.ok(only.pairs.length > 0 && only.pairs.every((p: { client: string; server: string }) => p.client === ctl.server || p.server === ctl.server));
+  assert.equal(runTool(real, 'message_pairs', { thread: 'ghost' }).ok, false);
+  // an analysis stored by a version before pairing has no ipc field: say so instead of "no pairs"
+  const { ipc: _drop, ...older } = real.analysis;
+  const old = JSON.parse(runTool({ ...real, analysis: older as typeof real.analysis }, 'message_pairs', {}).content);
+  assert.deepEqual(old.pairs, []);
+  assert.match(old.note, /older version/);
 });
 
 test('gate: contradicted claim gets one correction round, then is kept and marked', () => {

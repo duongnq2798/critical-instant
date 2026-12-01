@@ -1,6 +1,7 @@
 import { buildModel, gapOverlap, GAP_NS, threadLabel, whoRan } from './model.ts';
 import { fmtNs, stats } from './stats.ts';
-import type { Analysis, AnalyzeOptions, CpuMetrics, Evidence, Finding, ParsedTrace, SpanMetrics, ThreadMetrics, TraceModel } from './types.ts';
+import { observedOverlap } from './query.ts';
+import type { Analysis, AnalyzeOptions, CpuMetrics, Evidence, Finding, IpcPair, MessageExchange, ParsedTrace, SpanMetrics, ThreadMetrics, TraceModel } from './types.ts';
 
 const BLOCKED_IPC = new Set(['SEND', 'REPLY']);
 
@@ -119,6 +120,36 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
   const kcGroups = new Map<string, number[]>();
   for (const k of model.kernelCalls) (kcGroups.get(k.call) ?? kcGroups.set(k.call, []).get(k.call)!).push(k.end - k.start);
   const kernelCalls = [...kcGroups.entries()].map(([call, d]) => ({ call, count: d.length, duration: stats(d) })).sort((a, b) => b.count - a.count);
+
+  // ---- message passing, paired exactly from COMM events
+  // An exchange's round trip counts only when it was replied, its end was not lost, and no silent
+  // gap falls inside it: time the trace did not observe is not attributed to client or server.
+  const msgEnd = (m: MessageExchange) => m.reply ?? model.end;
+  const msgObserved = (m: MessageExchange) => msgEnd(m) - m.send - gapOverlap(model, m.send, msgEnd(m));
+  const cleanTrip = (m: MessageExchange) => m.reply !== null && !m.lost && msgObserved(m) === m.reply - m.send;
+  const msgByClient = new Map<string, MessageExchange[]>();
+  const msgPairs = new Map<string, MessageExchange[]>();
+  for (const m of model.messages) {
+    (msgByClient.get(m.client) ?? msgByClient.set(m.client, []).get(m.client)!).push(m);
+    if (m.server) {
+      const k = `${m.client}>${m.server}`;
+      (msgPairs.get(k) ?? msgPairs.set(k, []).get(k)!).push(m);
+    }
+  }
+  const ipcPairs: IpcPair[] = [...msgPairs.values()]
+    .map((list) => ({
+      client: list[0].client,
+      server: list[0].server!,
+      clientLabel: label(list[0].client),
+      serverLabel: label(list[0].server!),
+      count: list.length,
+      errors: list.filter((m) => m.error).length,
+      roundTrip: stats(list.filter(cleanTrip).map((m) => m.reply! - m.send)),
+      unobserved: list.filter((m) => m.reply !== null && !m.lost && !cleanTrip(m)).length,
+      queue: stats(list.map((m) => m.receive! - m.send)),
+    }))
+    .sort((a, b) => b.roundTrip.total - a.roundTrip.total || b.count - a.count)
+    .slice(0, 100);
 
   // ---- findings
   const findings: Finding[] = [];
@@ -302,18 +333,181 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
     const t = model.threads.get(tm.key)!;
     const ivs = t.intervals.filter((iv) => BLOCKED_IPC.has(iv.state)).sort((a, b) => b.end - b.start - (a.end - a.start));
     const w = ivs[0];
+    const title = `${tm.label} spends ${((ipc / active) * 100).toFixed(0)}% of its active time blocked on message passing`;
+    const head = `SEND/REPLY-blocked ${fmtNs(ipc)} vs RUNNING ${fmtNs(tm.runNs)}. Longest single wait ${fmtNs(w.end - w.start)}.`;
+    const waitEv: Evidence = { label: `longest ${w.state}-blocked wait`, start: w.start, end: w.end, thread: tm.key, seq: w.seq, value: fmtNs(w.end - w.start) };
+    const base = { ipcNs: ipc, runNs: tm.runNs, longestNs: w.end - w.start };
+    const sent = (msgByClient.get(tm.key) ?? []).filter((m) => !m.lost);
+    const received = sent.filter((m) => m.server);
+    // How much of the blocked time the exchanges in the trace account for. The rest began before
+    // the capture (its send is not in the trace), so its server is unknown.
+    const pairedNs = sent.reduce((acc, m) => acc + (msgEnd(m) - m.send), 0);
+    const covered = (iv: { start: number; end: number }) => sent.some((m) => m.send <= iv.start + 1_000 && msgEnd(m) >= iv.end - 1_000);
+    const unpaired = !covered(w)
+      ? ` The longest wait began before the capture${pairedNs < 0.5 * ipc ? `, and exchanges in the trace account for only ${fmtNs(pairedNs)} of the blocked time` : ''}, so its server is not in the trace.`
+      : '';
+    const mostlyPaired = pairedNs >= 0.5 * ipc;
+
+    if (received.length) {
+      // Exact: the busiest server by total observed round trip, and what it did during one representative exchange.
+      const per = new Map<string, MessageExchange[]>();
+      for (const m of received) (per.get(m.server!) ?? per.set(m.server!, []).get(m.server!)!).push(m);
+      const busy = (l: MessageExchange[]) => l.reduce((acc, m) => acc + msgObserved(m), 0);
+      const [server, list] = [...per.entries()].sort((x, y) => busy(y[1]) - busy(x[1]))[0];
+      const clean = list.filter(cleanTrip);
+      const rt = stats(clean.map((m) => m.reply! - m.send));
+      // Explain the fully observed round trip closest to p99: the tail without a one-off outlier.
+      // With none, the exchange with the most observed time (possibly still open at the end).
+      // One exchange that is most of the blocked time is the story itself; otherwise show the tail.
+      const dominantEx = list.find((m) => msgEnd(m) - m.send >= 0.5 * ipc);
+      const shown = dominantEx
+        ? dominantEx
+        : clean.length
+        ? clean.reduce((x, y) => (Math.abs(y.reply! - y.send - rt.p99) < Math.abs(x.reply! - x.send - rt.p99) ? y : x))
+        : list.reduce((x, y) => (msgObserved(y) > msgObserved(x) ? y : x));
+      const a = shown.send;
+      const b = msgEnd(shown);
+      const which = dominantEx
+        ? 'the exchange that accounts for most of the blocked time'
+        : clean.length
+        ? Math.abs(b - a - rt.p99) < 1
+          ? 'the p99 round trip'
+          : 'the fully observed round trip closest to p99'
+        : shown.reply === null
+          ? 'the exchange still open at the end of the capture'
+          : 'the round trip with the most observed time';
+      const rcv = shown.receive!;
+      const unobserved = gapOverlap(model, a, b);
+      const obs = b - a - unobserved;
+      const queueNs = rcv - a;
+      // What the server thread did (observed time only). Before the receive it was either READY
+      // (woken by the send, waiting for a CPU) or busy elsewhere; after it, the handler ran until the reply.
+      const st = { busyNs: 0, runNs: 0, readyNs: 0, ipcNs: 0, receiveNs: 0, otherNs: 0 };
+      for (const iv of model.threads.get(server)?.intervals ?? []) {
+        if (iv.end <= a || iv.start >= b) continue;
+        const pre = observedOverlap(model, iv.start, iv.end, a, rcv);
+        if (iv.state === 'READY') st.readyNs += pre;
+        else st.busyNs += pre;
+        const o = observedOverlap(model, iv.start, iv.end, rcv, b);
+        if (iv.state === 'RUNNING') st.runNs += o;
+        else if (iv.state === 'READY') st.readyNs += o;
+        else if (BLOCKED_IPC.has(iv.state)) st.ipcNs += o;
+        else if (iv.state === 'RECEIVE') st.receiveNs += o;
+        else st.otherNs += o;
+      }
+      // The server's longest READY stretch inside the exchange: who held the CPU then.
+      const sIvs = (model.threads.get(server)?.intervals ?? [])
+        .filter((iv) => iv.state === 'READY' && iv.end > a && iv.start < b)
+        .map((iv) => ({ start: Math.max(a, iv.start), end: Math.min(b, iv.end), seq: iv.seq }))
+        .sort((x, y) => y.end - y.start - (x.end - x.start));
+      const rw = sIvs[0];
+      const inter = rw ? interferenceEvidence(server, rw.start, rw.end, 2) : { ev: [] as Evidence[], top: null };
+      const parts = [
+        `${fmtNs(st.runNs)} running the handler`,
+        st.readyNs > 0 ? `${fmtNs(st.readyNs)} READY (runnable but preempted)` : '',
+        st.ipcNs > 0 ? `${fmtNs(st.ipcNs)} blocked on its own messages` : '',
+        st.receiveNs > 0 ? `${fmtNs(st.receiveNs)} back in MsgReceive() with the reply deferred` : '',
+        st.otherNs > 0 ? `${fmtNs(st.otherNs)} blocked otherwise` : '',
+      ].filter(Boolean);
+      const dominant = Math.max(st.runNs, st.readyNs, st.ipcNs, st.receiveNs, st.otherNs, st.busyNs);
+      const step =
+        obs <= 0 || dominant === 0
+          ? 'This exchange lies in time the trace did not observe, so it cannot say what the server did. Capture again (on hardware or a VM with dedicated cores) to see it.'
+          : dominant === st.readyNs
+            ? `The server was runnable but preempted while the client waited${inter.top ? ` (CPU held by ${label(inter.top)})` : ''}. QNX runs a server at its client's priority once it receives the message, so look at what held the CPU and at the server's runmask.`
+            : dominant === st.busyNs
+              ? 'The message waited for the server to call MsgReceive(): the server was busy with other work or clients. Add server threads (a thread pool) or shorten the handler.'
+              : dominant === st.receiveNs
+                ? "The server received the message and went back to MsgReceive() without replying: it deferred the reply until an event (data arriving, a child exiting, a timer). The wait belongs to that event, not to the server's CPU time; this is expected for reads on a pipe or console and for waitpid()."
+                : dominant === st.ipcNs
+                  ? 'The server was itself blocked sending to another server: follow the chain with the ipc-blocking finding for that server.'
+                  : dominant === st.otherNs
+                    ? 'After receiving, the server blocked on something other than message passing (a mutex, a condition variable, a device): look at what it waited for in that window.'
+                    : 'The server spent the time running its handler: profile the handler for this message type.';
+      const tripStats = rt.count
+        ? `fully observed round trip p50 ${fmtNs(rt.p50)}, p99 ${fmtNs(rt.p99)} over ${rt.count}`
+        : list.some((m) => m.reply !== null)
+          ? 'no replied round trip was fully observed'
+          : 'none replied before the capture ended';
+      add({
+        rule: 'ipc-blocking',
+        severity: 'info',
+        title,
+        summary:
+          `${head} Paired exactly from COMM events: ${list.length} message(s) to ${label(server)}, ${tripStats}. ` +
+          `During ${which} (${fmtNs(obs)}${unobserved > 0 ? ` observed of ${fmtNs(b - a)}` : ''}) the server received the message after ${fmtNs(queueNs)}${st.busyNs > st.readyNs && queueNs > 0.25 * (b - a) ? ' (it was busy with other work)' : ''}, then spent ${parts.join(', ')}.` +
+          `${rw && inter.top ? ` While the server was READY, the CPU was held by ${label(inter.top)}.` : ''}${unpaired}`,
+        subjects: [tm.key, server],
+        evidence: [
+          { label: `${which} to ${label(server)}`, start: a, end: b, thread: tm.key, value: fmtNs(b - a) },
+          ...(rw ? [{ label: 'server READY (preempted) during that exchange', start: rw.start, end: rw.end, thread: server, seq: rw.seq, value: fmtNs(rw.end - rw.start) }] : []),
+          ...inter.ev,
+          waitEv,
+        ],
+        confidence: mostlyPaired ? 0.9 : 0.8,
+        confidenceRationale: mostlyPaired
+          ? 'Client and server paired exactly by rcvid from COMM SND_MESSAGE, REC_MESSAGE and REPLY_MESSAGE events; blocked and server state times come from kernel THREAD events (unobserved gap time excluded).'
+          : 'The exchanges shown are paired exactly from COMM events, but most of the blocked time began before the capture, so its server is not identified.',
+        nextSteps: [step],
+        metrics: { ...base, server, messages: list.length, pairedNs, ...(rt.count ? { roundTripP50: rt.p50, roundTripP99: rt.p99 } : {}), shownExchangeNs: b - a, queueNs, serverRunNs: st.runNs, serverReadyNs: st.readyNs, serverReceiveNs: st.receiveNs },
+      });
+      continue;
+    }
+
+    if (sent.length) {
+      // Messages in the trace, but no receiving thread identified for any of them.
+      const pending = [...sent].reverse().find((m) => m.receive === null && m.reply === null);
+      const m = pending ?? sent[sent.length - 1];
+      const proc = [...model.threads.values()].find((x) => x.pid === m.serverPid)?.process ?? `pid ${m.serverPid}`;
+      add({
+        rule: 'ipc-blocking',
+        severity: 'info',
+        title,
+        summary: pending
+          ? `${head} Its message to ${proc} (pid ${m.serverPid}) was sent at ${fmtNs(m.send - model.start)} and not received before the capture ended: no thread of that process called MsgReceive() for it.${unpaired}`
+          : `${head} It sent ${sent.length} message(s) to ${proc} (pid ${m.serverPid}), but the receiving thread is not identified in the trace.${unpaired}`,
+        subjects: [tm.key],
+        evidence: [pending ? { label: `unreceived message to ${proc}`, start: m.send, end: model.end, thread: tm.key, value: fmtNs(model.end - m.send) } : { label: `message to ${proc}`, start: m.send, end: msgEnd(m), thread: tm.key, value: fmtNs(msgEnd(m) - m.send) }, waitEv],
+        confidence: 0.8,
+        confidenceRationale: pending
+          ? 'The send is an exact COMM SND_MESSAGE event naming the server process; no REC_MESSAGE with its rcvid followed.'
+          : 'The sends are exact COMM SND_MESSAGE events naming the server process; the receiving thread was not known when REC_MESSAGE was logged.',
+        nextSteps: [pending ? `Check that ${proc} has a thread blocked in MsgReceive() on that channel, or whether all its threads are busy.` : 'Start the capture earlier so the receiving thread is known.'],
+        metrics: { ...base, serverPid: m.serverPid, messages: sent.length, pairedNs },
+      });
+      continue;
+    }
+
+    if (model.messages.length) {
+      // COMM was captured, but this thread sent nothing: its wait started before the capture.
+      // Naming a co-running thread here would be a guess, so we do not.
+      add({
+        rule: 'ipc-blocking',
+        severity: 'info',
+        title,
+        summary: `${head} COMM events were captured, but this thread sent no message during the capture: the wait began before the capture started, so its server is not in the trace.`,
+        subjects: [tm.key],
+        evidence: [waitEv],
+        confidence: 0.8,
+        confidenceRationale: 'Blocked time is exact. The send predates the capture, so the server is left unidentified rather than inferred from co-running threads.',
+        nextSteps: ['Start the capture before the request is sent to pair it with its server.', 'A shell or daemon waiting for input is normally REPLY-blocked on its resource manager; that is expected.'],
+        metrics: base,
+      });
+      continue;
+    }
+
     const inter = interferenceEvidence(tm.key, w.start, w.end, 2);
     add({
       rule: 'ipc-blocking',
       severity: 'info',
-      title: `${tm.label} spends ${((ipc / active) * 100).toFixed(0)}% of its active time blocked on message passing`,
-      summary: `SEND/REPLY-blocked ${fmtNs(ipc)} vs RUNNING ${fmtNs(tm.runNs)}. Longest single wait ${fmtNs(w.end - w.start)}. ${inter.top ? `Likely server (ran during the wait): ${label(inter.top)}.` : ''}`,
+      title,
+      summary: `${head} ${inter.top ? `Likely server (ran during the wait): ${label(inter.top)}.` : ''}`,
       subjects: [tm.key],
-      evidence: [{ label: `longest ${w.state}-blocked wait`, start: w.start, end: w.end, thread: tm.key, seq: w.seq, value: fmtNs(w.end - w.start) }, ...inter.ev],
+      evidence: [waitEv, ...inter.ev],
       confidence: 0.7,
       confidenceRationale: 'Blocked time is exact; the server identity is inferred from co-running threads (enable COMM class events for exact pairing).',
       nextSteps: ['Capture with the COMM class enabled to pair client and server exactly.', 'Inspect the server handler for the message type on the hot path.'],
-      metrics: { ipcNs: ipc, runNs: tm.runNs, longestNs: w.end - w.start },
+      metrics: base,
     });
   }
 
@@ -421,6 +615,7 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
       spans,
       interrupts,
       kernelCalls,
+      ipc: ipcPairs,
       findings,
       diagnostics: trace.diagnostics,
       assumptions: model.assumptions,

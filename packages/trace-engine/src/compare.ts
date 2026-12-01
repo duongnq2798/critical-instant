@@ -1,5 +1,5 @@
 import { fmtNs } from './stats.ts';
-import type { Analysis } from './types.ts';
+import type { Analysis, IpcPair } from './types.ts';
 
 export interface MetricDelta {
   subject: string;
@@ -32,6 +32,8 @@ export interface CompareOptions {
 }
 
 /** Threads are matched across runs by process/thread label (pids change between boots). */
+const MIN_IPC_SAMPLES = 20;
+
 function stableThreadId(label: string): string {
   return label.replace(/\s*\[\d+:(\d+)\]$/, ' #$1');
 }
@@ -72,6 +74,27 @@ export function compareAnalyses(base: Analysis, cand: Analysis, opts: CompareOpt
       push(id, 'ready latency max', bt.readyLatency.max, ct.readyLatency.max, 'ns');
     }
     push(id, 'CPU', bt.cpuPct, ct.cpuPct, '%', true, 2);
+  }
+
+  // message passing: per client -> server pair, matched by stable thread names (pids differ between runs)
+  // Servers are often pool threads whose tids differ between runs, so a server is matched by its
+  // thread name; when several pool threads share it, the busiest pair stands for the server.
+  const serverId = (label: string) => label.replace(/\s*\[\d+:\d+\]$/, '');
+  const pairId = (p: IpcPair) => `${stableThreadId(p.clientLabel)} -> ${serverId(p.serverLabel)}`;
+  const byId = (list: IpcPair[]) => {
+    const m = new Map<string, IpcPair>();
+    for (const p of list) {
+      const prev = m.get(pairId(p));
+      if (!prev || p.roundTrip.count > prev.roundTrip.count) m.set(pairId(p), p);
+    }
+    return m;
+  };
+  const bPairs = byId(base.ipc ?? []);
+  for (const cp of byId(cand.ipc ?? []).values()) {
+    const bp = bPairs.get(pairId(cp));
+    // a p99 over a handful of exchanges is just their max; compare only pairs with enough samples
+    if (!bp || bp.roundTrip.count < MIN_IPC_SAMPLES || cp.roundTrip.count < MIN_IPC_SAMPLES) continue;
+    push(`ipc ${pairId(cp)}`, 'roundTrip p99', bp.roundTrip.p99, cp.roundTrip.p99, 'ns');
   }
 
   for (const cc of cand.cpus) {

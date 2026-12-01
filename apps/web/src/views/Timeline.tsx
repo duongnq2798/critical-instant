@@ -25,6 +25,10 @@ const STATE_COLOR: Record<string, string> = {
   INTR: '#6b7385',
 };
 const stateColor = (s: string) => STATE_COLOR[s] ?? '#2a303c';
+/** Message-passing links (paired from COMM events): same family as SEND/REPLY, lighter so they read over the lanes. */
+const MSG_COLOR = '#d9ccff';
+/** Above this many exchanges in view the links become noise; zoom in to see them. */
+const MAX_MSG_LINKS = 400;
 const stateHeight = (s: string) => (s === 'RUNNING' ? 1 : s === 'READY' ? 0.62 : s === 'SEND' || s === 'REPLY' ? 0.42 : s === 'RECEIVE' ? 0.22 : 0.14);
 
 function hashHue(s: string) {
@@ -323,6 +327,51 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
       g.lineTo(width, y + LANE_H + 0.5);
       g.stroke();
     });
+
+    // message passing: send (client -> receiving server) solid, reply (server -> client) dashed
+    const laneY = new Map(lanes.map((l, i) => [l.key, laneTop + i * LANE_H + LANE_H / 2]));
+    const msgs = (data.messages ?? []).filter((m) => (m[2] ?? m[1] ?? m[0]) >= a && m[0] <= b);
+    if (msgs.length > 0 && msgs.length <= MAX_MSG_LINKS) {
+      clipPlot();
+      const halo = css.getPropertyValue('--bg').trim() || '#0b0f14';
+      const link = (x0: number, y0: number, x1: number, y1: number, dashed: boolean) => {
+        const ang = Math.atan2(y1 - y0, x1 - x0);
+        const head = () => {
+          g.beginPath();
+          g.moveTo(x1, y1);
+          g.lineTo(x1 - 7 * Math.cos(ang - 0.42), y1 - 7 * Math.sin(ang - 0.42));
+          g.lineTo(x1 - 7 * Math.cos(ang + 0.42), y1 - 7 * Math.sin(ang + 0.42));
+          g.closePath();
+        };
+        // dark halo first, so the link reads over RUNNING / READY bars
+        for (const [color, w] of [[halo, 4], [MSG_COLOR, 1.6]] as const) {
+          g.strokeStyle = color;
+          g.fillStyle = color;
+          g.lineWidth = w;
+          g.setLineDash(dashed && color === MSG_COLOR ? [3, 2] : []);
+          g.beginPath();
+          g.moveTo(x0, y0);
+          g.lineTo(x1, y1);
+          g.stroke();
+          g.setLineDash([]);
+          head();
+          if (color === halo) g.stroke();
+          g.fill();
+        }
+        g.beginPath();
+        g.arc(x0, y0, 2, 0, Math.PI * 2);
+        g.fill();
+        g.lineWidth = 1;
+      };
+      for (const [snd, rcv, rply, c, srv] of msgs) {
+        const yc = laneY.get(c);
+        const ys = srv ? laneY.get(srv) : undefined;
+        if (yc === undefined || ys === undefined || yc === ys) continue;
+        if (rcv !== null) link(X(snd), yc, X(rcv), ys, false);
+        if (rply !== null) link(X(rply), ys, X(rply), yc, true);
+      }
+      g.restore();
+    }
   }, [data, view, width, height, plotW, lanes, laneTop, hl, focus, budgets, cur]);
 
   // ---------- interaction ----------
@@ -395,6 +444,7 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
 
   if (meta.status === 'error') return <div className="page"><ErrorBox error={meta.error} /></div>;
   const [va, vb] = view;
+  const msgsInView = data ? (data.messages ?? []).filter((m) => (m[2] ?? m[1] ?? m[0]) >= va && m[0] <= vb).length : 0;
 
   return (
     <div className="page fade-in" style={{ maxWidth: 'none' }}>
@@ -426,6 +476,12 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
         <span><i style={{ background: '#2a303c' }} />sleeping / other</span>
         <span><i style={{ background: '#3ddc97', height: 3 }} />probe span · <span style={{ color: 'var(--crit)' }}>red = over budget</span></span>
         {data && data.gaps.length > 0 && <span><i className="hatch" />unobserved: no event on any CPU</span>}
+        {data && (data.messages?.length ?? 0) > 0 && (
+          <span>
+            <i style={{ background: MSG_COLOR, height: 2 }} />
+            message: send → receive, dashed = reply{msgsInView > MAX_MSG_LINKS ? ' (zoom in to draw)' : ''}
+          </span>
+        )}
       </div>
 
       {cur && (
