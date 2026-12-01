@@ -5,7 +5,7 @@ Official requirements (qnx.devpost.com/rules):
 - [ ] Public repo on GitHub/GitLab/Bitbucket
 - [x] Open-source licence file (Apache-2.0) — ensure it shows in the GitHub About section
 - [ ] Repo shows the project **genuinely builds for or runs on QNX 8.0** → qcc build output + real traces committed
-- [x] Build and run instructions naming QNX version (SDP 8.0), target (QEMU x86_64 / RPi aarch64le), toolchain (qcc) — README + docs/guides/CAPTURE.md
+- [x] Build and run instructions naming QNX version (SDP 8.0), target (QNX 8.0 x86_64 image in VirtualBox; aarch64le builds, not run on a Pi), toolchain (qcc) — README + docs/guides/CAPTURE.md
 - [ ] Category selected: **Developer Tooling & Host Tools**
 - [ ] Text description of features and functionality, pointing reviewers at QNX-specific files (`runtime/qnx-agent/include/instant_probe.h`, `src/instant_demo.c`, `packages/trace-engine/src/parse.ts`)
 - [ ] Demo video < 3 min, public on YouTube, shows it working on the device, no third-party trademarks or unlicensed music (made: 2:14, ElevenLabs voice and Eleven Music; upload pending)
