@@ -4,18 +4,25 @@ export interface LiveBudgets { path: string; serverPid: number; uptimeS: number;
 
 export class LiveParseError extends Error {}
 
-const HEAD = /^# Critical Instant live budgets: (\S+) \(instant-rm pid (\d+), up ([\d.]+) s, p99 over the last (\d+) samples\)$/;
+/** First layout (wide). */
+const HEAD_WIDE = /^# Critical Instant live budgets: (\S+) \(instant-rm pid (\d+), up ([\d.]+) s, p99 over the last (\d+) samples\)$/;
+/** Current layout, fits an 80-column console: the window size is on its own comment line. */
+const HEAD_80 = /^# (\S+): instant-rm pid (\d+), up ([\d.]+) s; all times in us$/;
+const WINDOW_80 = /^# p99 over the last (\d+) samples of each span$/;
 
 export function parseLiveBudgets(text: string): LiveBudgets {
   const lines = text.split(/\r?\n/);
-  const h = HEAD.exec(lines[0]?.trim() ?? '');
-  if (!h) throw new LiveParseError('not /dev/instant output: the first line should start with "# Critical Instant live budgets"');
-  const out: LiveBudgets = { path: h[1], serverPid: Number(h[2]), uptimeS: Number(h[3]), window: Number(h[4]), spans: [], rejectedLines: 0 };
+  const first = lines[0]?.trim() ?? '';
+  const h = HEAD_WIDE.exec(first) ?? HEAD_80.exec(first);
+  if (!h) throw new LiveParseError('not /dev/instant output: the first line should be the instant-rm header ("# /dev/instant: instant-rm pid …")');
+  const out: LiveBudgets = { path: h[1], serverPid: Number(h[2]), uptimeS: Number(h[3]), window: h[4] ? Number(h[4]) : 0, spans: [], rejectedLines: 0 };
   lines.forEach((raw, i) => {
     const line = raw.trim();
     if (i === 0 || !line) return;
     const rej = /^# rejected_lines (\d+)$/.exec(line);
     if (rej) out.rejectedLines = Number(rej[1]);
+    const win = WINDOW_80.exec(line);
+    if (win) out.window = Number(win[1]);
     if (line.startsWith('#')) return;
     const f = line.split(/\s+/);
     const n = f.slice(1).map(Number);

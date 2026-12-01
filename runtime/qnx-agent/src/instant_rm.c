@@ -110,12 +110,15 @@ static int cmp_u64(const void *a, const void *b) {
         if (n_ > 0) g_snap_len += (size_t)n_ < sizeof g_snap - g_snap_len ? (size_t)n_ : sizeof g_snap - g_snap_len - 1; \
     } while (0)
 
-/* The text served by read(). Whitespace-separated columns; lines starting with '#' are comments. */
+/*
+ * The text served by read(). It fits an 80-column QNX console. Whitespace-separated columns;
+ * lines starting with '#' are comments. Times are in microseconds.
+ */
 static void render(void) {
     g_snap_len = 0;
-    APPEND("# Critical Instant live budgets: %s (instant-rm pid %d, up %.1f s, p99 over the last %d samples)\n",
-           g_path, getpid(), (double)(now_ns() - g_start_ns) / 1e9, WINDOW);
-    APPEND("# %-22s %9s %9s %8s %7s %10s %10s %10s %8s\n", "span", "budget_us", "count", "misses", "miss%", "last_us", "p99_us", "max_us", "pid");
+    APPEND("# %s: instant-rm pid %d, up %.1f s; all times in us\n", g_path, getpid(), (double)(now_ns() - g_start_ns) / 1e9);
+    APPEND("# p99 over the last %d samples of each span\n", WINDOW);
+    APPEND("# %-12s %6s %7s %6s %6s %8s %8s %9s %7s\n", "span", "budget", "count", "misses", "miss%", "last", "p99", "max", "pid");
     for (int i = 0; i < g_nspans; i++) {
         span_t *s = &g_spans[i];
         uint64_t p99 = 0;
@@ -125,7 +128,7 @@ static void render(void) {
             uint32_t k = (s->ring_n * 99 + 99) / 100; /* ceil(0.99 n) */
             p99 = g_sorted[k - 1];
         }
-        APPEND("  %-22s %9u %9llu %8llu %7.2f %10.1f %10.1f %10.1f %8d\n", s->name, s->budget_us,
+        APPEND(" %-13s %6u %7llu %6llu %6.2f %8.1f %8.1f %9.1f %7d\n", s->name, s->budget_us,
                (unsigned long long)s->count, (unsigned long long)s->misses,
                s->count ? 100.0 * (double)s->misses / (double)s->count : 0.0,
                (double)s->last_ns / 1e3, (double)p99 / 1e3, (double)s->max_ns / 1e3, (int)s->pid);

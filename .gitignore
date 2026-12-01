@@ -9,3 +9,6 @@ runtime/qnx-agent/build/
 scratch/
 .data-demo/
 .vm/
+
+video-out/
+.data-video/

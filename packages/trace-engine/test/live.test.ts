@@ -30,3 +30,14 @@ test('text that is not /dev/instant output is refused with a clear error', () =>
   assert.throws(() => parseLiveBudgets('hello\n'), LiveParseError);
   assert.throws(() => parseLiveBudgets(fixture('qnx80-vbox-regression.txt').replace('3001', 'many')), /line 3/);
 });
+
+test('parses the 80-column layout (instant-rm 2026-12-01 and later)', () => {
+  const r = parseLiveBudgets(fixture('qnx80-vbox-80col.txt'));
+  assert.equal(r.path, '/dev/instant');
+  assert.equal(r.serverPid, 2568217);
+  assert.equal(r.uptimeS, 3.0);
+  assert.equal(r.window, 1024);
+  assert.deepEqual(r.spans, [
+    { span: 'control_cycle', budgetUs: 400, count: 2001, misses: 43, missPct: 2.15, lastUs: 305.6, p99Us: 434.3, maxUs: 4062.2, pid: 2580508 },
+  ]);
+});

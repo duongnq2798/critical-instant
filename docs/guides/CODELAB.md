@@ -195,19 +195,19 @@ instant_live_sample(live, "control_cycle", 400, duration_ns);
 On the target (recorded run, [evidence](../evidence/QNX_DEV_INSTANT.md)):
 
 ```
-$ ./instant-rm </dev/null >/tmp/instant-rm.log 2>&1 &
-$ echo R > /dev/instant                     # reset the counters
+$ ./instant-rm &
+instant-rm: serving /dev/instant (pid 2785303)
 $ ./instant-demo -d 3 -r -L 55 -n 2 -b 700 -i 15000 -w 90
-control: cycles=3001 overruns(>400us)=291 worst=3584 us
-$ echo "not a sample" > /dev/instant       # a malformed write, to show it is counted
+control: cycles=3000 overruns(>400us)=286 worst=4155 us
 $ cat /dev/instant
-# Critical Instant live budgets: /dev/instant (instant-rm pid 1785881, up 3.0 s, p99 over the last 1024 samples)
-# span                   budget_us     count   misses   miss%    last_us     p99_us     max_us      pid
-  control_cycle                400      3001      291    9.70      374.1      904.1     3584.2  1916956
-# rejected_lines 1
+# /dev/instant: instant-rm pid 2785303, up 22.4 s; all times in us
+# p99 over the last 1024 samples of each span
+# span         budget   count misses  miss%     last      p99       max     pid
+ control_cycle    400    3000    286   9.53    377.4    587.7    4155.5 2797592
+# rejected_lines 0
 ```
 
-The table agrees with the program's own counters: 3001 cycles, 291 misses and a 3584 µs worst case. The malformed line was rejected and counted, not stored.
+The table agrees with the program's own counters: 3000 cycles, 286 misses and a 4155 µs worst case. The layout fits an 80-column QNX console. `echo R > /dev/instant` resets the counters, and a malformed write is counted in `rejected_lines`, not stored ([evidence](../evidence/QNX_DEV_INSTANT.md)).
 
 From the host, over SSH:
 
@@ -218,7 +218,7 @@ Critical Instant live · /dev/instant on the target (instant-rm pid 1785881, up 
 1
 ```
 
-You can try the parser without a target, on the recorded output: `instant live examples/live/qnx80-vbox-regression.txt`.
+You can try the parser without a target, on the recorded output: `instant live examples/live/qnx80-vbox-80col.txt`.
 
 One QNX detail: `instant-rm` runs at priority 10, but a kernel trace shows that it handled every report at priority 50, the control loop's priority. QNX gives a server thread the priority of the client whose message it receives. As a result, a low-priority thread cannot delay a report, and the report never runs above the control loop.
 

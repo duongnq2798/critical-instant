@@ -39,6 +39,10 @@ f1fbbfcaddd98092760a5263b3d9340ec86f59b021d5a0c34465710dd9168414  build/x86_64/i
 069c4611b03e5a925884db3f2a1d6d11f2d0255bbc6015614c6f1d7096d74896  build/aarch64le/instant-demo
 4d6b12438bf9ecb82bf2ba477f328e67078d04b61d69caff6d5f9612dc8b353d  build/x86_64/instant-rm
 bfd299d7a3c31bb8386fc2d93b25b21cb48195957ac49c91704af3dfb5db53d1  build/aarch64le/instant-rm
+
+sha256, 2026-12-01 rebuild of instant-rm (80-column /dev/instant layout; instant-demo unchanged)
+73cc8072065baad959a09d5b89fe534a1106e28f8fc7652b43f3e480354a4310  build/x86_64/instant-rm
+441c5084831f01927c2c5f32ff5cc7dca7cbb21961f6ed484f9fdbb8dab8103d  build/aarch64le/instant-rm
 ```
 
 `/usr/lib/ldqnx-64.so.2` is the QNX dynamic loader, so these are QNX 8.0 executables, not Linux ones.

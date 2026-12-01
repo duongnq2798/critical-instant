@@ -14,6 +14,29 @@ It needs no trace session, so it can stay running on a target. The kernel trace 
 
 ## Run on the target
 
+Current output layout (2026-12-01 rebuild, fits an 80-column console). This run is the one recorded in the demo video, typed on the VM console:
+
+```
+# ./instant-rm &
+instant-rm: serving /dev/instant (pid 2785303)
+# pidin -p instant-rm
+     pid tid name                         prio STATE          Blocked
+ 2785303   1 ./instant-rm                  10r RECEIVE        1
+# ./instant-demo -d 3 -r -L 55 -n 2 -b 700 -i 15000 -w 90
+instant-demo: period=1000us sensor_work=90us load=2 x prio 55 (burst 700us / 15000us) for 3s
+control: cycles=3000 overruns(>400us)=286 worst=4155 us
+# cat /dev/instant
+# /dev/instant: instant-rm pid 2785303, up 22.4 s; all times in us
+# p99 over the last 1024 samples of each span
+# span         budget   count misses  miss%     last      p99       max     pid
+ control_cycle    400    3000    286   9.53    377.4    587.7    4155.5 2797592
+# rejected_lines 0
+```
+
+The demo's own counters (3000, 286, 4155 µs) agree with `/dev/instant` (3000, 286, 4155.5 µs). A second 80-column run is committed as [`examples/live/qnx80-vbox-80col.txt`](../../examples/live/qnx80-vbox-80col.txt).
+
+The runs below were made with the first build, whose header was one wide line. `instant live` reads both layouts, and both are pinned by `packages/trace-engine/test/live.test.ts`.
+
 ```
 $ ./instant-rm &
 instant-rm: serving /dev/instant (pid 1785881)

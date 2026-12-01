@@ -1,0 +1,5 @@
+# /dev/instant: instant-rm pid 2568217, up 3.0 s; all times in us
+# p99 over the last 1024 samples of each span
+# span         budget   count misses  miss%     last      p99       max     pid
+ control_cycle    400    2001     43   2.15    305.6    434.3    4062.2 2580508
+# rejected_lines 0
