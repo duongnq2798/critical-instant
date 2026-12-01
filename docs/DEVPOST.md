@@ -148,6 +148,12 @@ On the target (root), after copying `build/x86_64/instant-demo` and `scripts/ins
     INSTANT_OUT=/dev/shmem ./instant-capture.sh baseline   4 ./instant-demo -d 3
     INSTANT_OUT=/dev/shmem ./instant-capture.sh regression 4 ./instant-demo -d 3 -L 55 -n 2 -b 700 -w 90
 
+Live budgets without a trace session (also copy `build/x86_64/instant-rm`):
+
+    ./instant-rm &
+    ./instant-demo -d 3 -r -L 55 -n 2 -b 700 -i 15000 -w 90
+    cat /dev/instant
+
 On the analysis host (Windows, macOS or Linux; Node >= 22.18, pnpm):
 
     pnpm install && pnpm test
@@ -170,4 +176,6 @@ Critical Instant is a host-based tool for QNX 8.0 development, and its on-target
 - **Kernel trace semantics on the host:** `packages/trace-engine/src/parse.ts` parses traceprinter output (64-bit cycle counters, multi-line parameters); `model.ts` rebuilds thread states from `THREAD` events and reads QNX 8.0's `PROCESS:PROCTHREAD_NAME` and `INTERRUPT:INT_DELIVER` events.
 - **Results on the real traces:** `instant compare` fails the regression with exit code 1 (control_cycle budget violation rate 7.0 % → 14.1 %), and the `trace-gaps` rule reports the time the VM was descheduled.
 
-**AI tools used:** Claude Code (Anthropic Claude) to build it. The product itself calls the Claude API (`claude-opus-5-5`) in `instant investigate`; that feature is optional and every other feature works without a key.
+**AI tools used:** Claude Code (Anthropic Claude) to build it. The product itself calls the Claude API (`claude-opus-5-5`) in `instant investigate`; that feature is optional and every other feature works without a key. The demo video's narration voice was generated with ElevenLabs and its background music with Eleven Music.
+
+**Codelab:** https://github.com/duongnq2798/critical-instant/blob/main/docs/guides/CODELAB.md
