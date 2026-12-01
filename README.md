@@ -4,30 +4,37 @@
 
 Critical Instant turns QNX 8.0 kernel traces into answers. Wrap a deadline-bound code path in two probe macros, capture with the stock `tracelogger`, and Critical Instant tells you every time the budget was missed, the exact window it happened in, and which threads held the CPUs instead — with evidence you can click through, not a guess.
 
-```
-$ instant analyze regression.txt
-■ CRITICAL "control_cycle" exceeded its 400.0 µs budget 19× (4.8%)
-  Worst instance took 1.26 ms (3.14× budget) on motor_ctrl [4101:1]. The thread was READY
-  (runnable but not on a CPU) for 908.0 µs of that instance — CPU contention, not slow code.
-  Largest co-runner: camera_pipeline [4106:1].
-  ↳ ran during window: camera_pipeline [4106:2] prio 55 = 937.0 µs on CPU 0
-  ↳ ran during window: camera_pipeline [4106:1] prio 55 = 936.0 µs on CPU 1
-  → Check priorities: is anything at or above prio 50 sharing these CPUs?
+**[Try it in your browser](https://duongnq2798.github.io/critical-instant/)** (no install; the engine runs in the page, and a trace you add is never uploaded) · **[2-minute video](https://youtu.be/lYVSXfdH1nE)** · **[Codelab](docs/guides/CODELAB.md)**
 
-$ instant compare baseline.txt regression.txt ; echo $?
+On a real QNX 8.0 capture ([how it was captured](docs/evidence/QNX_CAPTURE.md)):
+
+```
+$ instant analyze examples/traces/qnx80-vbox-regression.txt.gz
+4.00 s · 2 CPU · 97,744 events · 124 threads · health 0/100
+■ CRITICAL "control_cycle" exceeded its 400.0 µs budget 416× (14.1%)
+  Worst instance took 106.14 ms, but most of its overrun lies in unobserved time. The worst
+  observed miss took 4.94 ms (12.36× budget) on instant-demo/control [794651:3]. Most of the
+  instance was spent RUNNING; the work itself got longer. […] 9 of the 416 misses overlap
+  silent gaps in the trace, where no CPU recorded any event; that time was not observed and
+  cannot be attributed to a thread.
+  ↳ span instance 4.94 ms @ 2.04 s–2.05 s = 12.36× budget
+  ↳ worst instance 106.14 ms, mostly unobserved @ 3.84 s–3.94 s = 96.81 ms in gaps
+
+$ instant compare examples/traces/qnx80-vbox-baseline.txt.gz examples/traces/qnx80-vbox-regression.txt.gz ; echo $?
 Critical Instant regression check FAIL
-  ▲ span control_cycle p99: 294.0 µs → 1.12 ms (3.82×)
-  ▲ motor_ctrl #1 ready latency max: 3.0 µs → 937.0 µs
+  ▲ span control_cycle budget violation rate: 7.0 → 14.1 (2.00×)
+  ▲ instant-demo/sensor #2 ready latency p99: 180.7 µs → 2.80 ms (15.50×)
+  …19 regressions
 1
 ```
 
-> The output above comes from the bundled **synthetic** demo traces. They are produced by Critical Instant's scheduler simulator, not captured on a QNX target, and every screen and report labels them that way. See [Capturing a real trace](#capture-a-real-trace-on-qnx-80).
+The capture ran on QNX 8.0 in VirtualBox, so part of the time belongs to the hypervisor. Critical Instant measures that time and refuses to blame a thread for it. The repo also bundles **synthetic** traces from its own scheduler simulator; every screen and report labels which is which.
 
 ## Why the name
 
 In real-time scheduling theory, the **critical instant** (Liu & Layland, 1973) is the moment a task is released at the same time as every higher-priority task. That is when its response time is at its worst. If a task meets its deadline at its critical instant, it meets it always.
 
-That is the moment this tool looks for. In the demo regression, two priority-55 camera workers wake in phase with the priority-50 control loop. Each deadline miss happens at one of those instants, and Critical Instant shows you which one.
+That is the moment this tool looks for. In the synthetic demo regression, two priority-55 camera workers wake in phase with the priority-50 control loop. Each deadline miss happens at one of those instants, and Critical Instant shows you which one.
 
 ## Why this matters
 
@@ -142,7 +149,9 @@ Details and every verified source: [docs/QNX_INTEGRATION.md](docs/QNX_INTEGRATIO
 
 ## Public demo
 
-A read-only hosted copy can be deployed to any small Ubuntu 24.04 VPS with one command: see [docs/guides/DEPLOY.md](docs/guides/DEPLOY.md).
+**https://duongnq2798.github.io/critical-instant/** is the web app built with `VITE_STATIC=1` (`pnpm build:web:static`). There is no server: `packages/trace-engine` runs in a Web Worker. The bundled traces ship with analyses computed by the same engine at build time; a trace you drop into the Trace library is parsed and analyzed in your browser and stays there. It shows the recorded investigations; starting a new one needs a local install with an API key. GitHub Actions rebuilds it on every push to `main` ([pages.yml](.github/workflows/pages.yml)).
+
+A read-only server copy can also be deployed to any small Ubuntu 24.04 VPS with one command: see [docs/guides/DEPLOY.md](docs/guides/DEPLOY.md).
 
 ## Documentation
 

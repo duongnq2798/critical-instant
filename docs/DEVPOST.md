@@ -20,6 +20,7 @@ Developer Tooling & Host Tools
 
 ## "Try it out" links
 
+- Live demo (runs in the browser): https://duongnq2798.github.io/critical-instant/
 - https://github.com/duongnq2798/critical-instant
 - Codelab: https://github.com/duongnq2798/critical-instant/blob/main/docs/guides/CODELAB.md
 
@@ -49,7 +50,7 @@ Critical Instant then:
 - **Explains each miss.** For the worst miss it splits the time into RUNNING, READY (runnable but no CPU) and SEND/REPLY-blocked, and lists who ran on which CPU in that window. Every claim links to the exact trace window.
 - **Runs 9 rules:** timing budget, scheduling latency, priority anomaly, starvation, IPC blocking, interrupt latency, CPU saturation, release jitter, and **trace gaps** (see below).
 - **Gates CI.** `instant compare baseline.txt candidate.txt` matches threads across boots and exits with code 1 on a timing regression.
-- **Shows it all in a web workspace.** It has a budget line (one bar per instance against the budget), a zoomable timeline of thread states, CPUs and interrupts, per-thread latency, and the regression gate.
+- **Shows it all in a web workspace.** It has a budget line (one bar per instance against the budget), a zoomable timeline of thread states, CPUs and interrupts, per-thread latency, and the regression gate. **[Try it live](https://duongnq2798.github.io/critical-instant/):** the whole engine runs in your browser, so you can drop in your own traceprinter output and it is never uploaded.
 - **Investigates with AI, and checks every claim.** `instant investigate` lets Claude walk the trace through read-only tools and write a cause report. Every factual claim in the report carries an assertion (a thread's READY time in a window, a span's duration, a miss count, who preempted whom) that the engine recomputes from the trace. It is marked verified, contradicted (with the real value) or not checkable. A wrong number is struck through, not hidden. The summary, the cause statement and the interpretation are Claude’s own words and are labelled "not checked".
 - **Watches budgets live on the target.** `instant-rm` is a QNX resource manager that serves `/dev/instant`. Instrumented programs report each finished span with one `write()`, and `cat /dev/instant` prints count, misses, p99 and max per span. No trace session is needed. On the host, `ssh target cat /dev/instant | instant live - --fail-on-miss` turns it into a gate.
 - **Answers AI assistants** through a read-only MCP server (including `verify_claims`) and a Claude Code skill.
