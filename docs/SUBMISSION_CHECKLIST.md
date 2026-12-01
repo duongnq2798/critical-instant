@@ -8,7 +8,8 @@ Official requirements (qnx.devpost.com/rules):
 - [x] Build and run instructions naming QNX version (SDP 8.0), target (QEMU x86_64 / RPi aarch64le), toolchain (qcc) — README + docs/guides/CAPTURE.md
 - [ ] Category selected: **Developer Tooling & Host Tools**
 - [ ] Text description of features and functionality, pointing reviewers at QNX-specific files (`runtime/qnx-agent/include/instant_probe.h`, `src/instant_demo.c`, `packages/trace-engine/src/parse.ts`)
-- [ ] Demo video < 3 min, public on YouTube, shows it working on the device, no third-party trademarks or unlicensed music
+- [ ] Demo video < 3 min, public on YouTube, shows it working on the device, no third-party trademarks or unlicensed music (made: 2:14, ElevenLabs voice and Eleven Music; upload pending)
+- [ ] Gallery images (3:2) uploaded to Devpost
 - [ ] Explain significant work done during the period (repo created 2026-11-30)
 - [ ] Bonus: Best Codelab/Tutorial URL (authored during the period)
 - [ ] English for all materials

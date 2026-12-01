@@ -92,7 +92,7 @@ On the real QNX 8.0 captures:
   - sensor thread READY latency p99: 180.7 µs → 2.80 ms.
 - Regression run: of 416 budget misses, 9 overlap silent gaps and are reported as unobserved. The worst instance (106.14 ms) is one of them. The worst observed miss (4.94 ms) is shown with its state breakdown and the threads that ran beside it.
 - The tool says what it does not know, instead of inventing a cause.
-- `/dev/instant` on the same target agreed exactly with the demo's own counters: 3001 cycles, 291 misses, worst 3584 µs. The kernel trace shows QNX priority inheritance at work. `instant-rm` runs at priority 10, yet it handled all 1064 reports at priority 50, the control loop's priority ([evidence](evidence/QNX_DEV_INSTANT.md)).
+- `/dev/instant` on the same target agreed exactly with the demo's own counters: 3001 cycles, 291 misses, worst 3584 µs. In the run shown in the video: 3000 cycles, 286 misses, worst 4155 µs on both sides. The kernel trace shows QNX priority inheritance at work. `instant-rm` runs at priority 10, yet it handled all 1064 reports at priority 50, the control loop's priority ([evidence](evidence/QNX_DEV_INSTANT.md)).
 
 The AI investigator, measured ([evidence](evidence/INVESTIGATE_EVAL.md)):
 
