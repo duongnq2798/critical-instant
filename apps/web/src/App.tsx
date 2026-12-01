@@ -16,6 +16,7 @@ export function App() {
   const [traces, reload] = useAsync(() => api.traces(), []);
   const [health] = useAsync(() => api.health(), []);
   const readOnly = health.status === 'ready' && health.data.readOnly;
+  const inBrowser = health.status === 'ready' && health.data.mode === 'browser';
   const list: TraceSummary[] = traces.status === 'ready' ? traces.data : [];
   const [section, id, sub] = route.path;
   const traceId = section === 't' ? id : list[0]?.id;
@@ -69,7 +70,7 @@ export function App() {
           {link('capture', 'Capture on QNX', view === 'capture')}
         </div>
         <div className="side-foot">
-          v0.1.0 · {readOnly ? 'public read-only demo' : 'runs locally'} · no telemetry
+          v0.1.0 · {inBrowser ? 'runs in your browser' : readOnly ? 'public read-only demo' : 'runs locally'} · no telemetry
           <br />
           <a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/t/traceprinter.html" target="_blank" rel="noreferrer noopener">traceprinter docs <Glyph name="out" size={10} /></a>
         </div>
@@ -119,9 +120,9 @@ export function App() {
         {view === 'overview' && traceId && <Overview id={traceId} />}
         {view === 'timeline' && traceId && <Timeline id={traceId} q={route.q} />}
         {view === 'threads' && traceId && <Threads id={traceId} />}
-        {view === 'investigate' && traceId && <Investigate id={traceId} q={route.q} readOnly={readOnly} />}
+        {view === 'investigate' && traceId && <Investigate id={traceId} q={route.q} readOnly={readOnly} inBrowser={inBrowser} />}
         {view === 'compare' && <Compare traces={list} q={route.q} />}
-        {view === 'traces' && <Library traces={traces} reload={reload} readOnly={readOnly} />}
+        {view === 'traces' && <Library traces={traces} reload={reload} readOnly={readOnly} inBrowser={inBrowser} />}
         {view === 'capture' && <Capture />}
       </main>
     </div>

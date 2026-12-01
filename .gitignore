@@ -12,3 +12,6 @@ scratch/
 
 video-out/
 .data-video/
+
+apps/web/static-data/
+apps/web/dist-static/

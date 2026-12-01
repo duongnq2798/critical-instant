@@ -69,8 +69,11 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return (ct.includes('json') ? res.json() : res.text()) as Promise<T>;
 }
 
-export const api = {
-  health: () => req<{ ok: boolean; version: string; readOnly: boolean; auth: boolean }>('/api/health'),
+/** `readOnly`: the hosted server copy. `mode: 'browser'`: the in-browser build, where the engine runs in a worker. */
+export interface Health { ok: boolean; version: string; readOnly: boolean; auth: boolean; mode?: 'server' | 'browser' }
+
+const http = {
+  health: () => req<Health>('/api/health'),
   traces: () => req<{ items: TraceSummary[] }>('/api/traces').then((r) => r.items),
   trace: (id: string) => req<TraceSummary & { analysis: Analysis }>(`/api/traces/${encodeURIComponent(id)}`),
   timeline: (id: string, from: number, to: number) => req<TimelineData>(`/api/traces/${encodeURIComponent(id)}/timeline?from=${from}&to=${to}`),
@@ -85,6 +88,29 @@ export const api = {
   investigate: (id: string, baseline?: string) =>
     req<InvestigationRun>(`/api/traces/${encodeURIComponent(id)}/investigate${baseline ? `?baseline=${encodeURIComponent(baseline)}` : ''}`, { method: 'POST', headers: { 'x-instant-client': 'web' } }),
 };
+
+/** In-browser build (VITE_STATIC=1): the same calls, answered by the engine in a Web Worker (src/browser/). */
+const STATIC = import.meta.env.VITE_STATIC === '1';
+async function local<T>(op: string, ...args: unknown[]): Promise<T> {
+  const { call } = await import('./browser/client.ts');
+  return call<T>(op, ...args);
+}
+const inBrowser: typeof http = {
+  health: () => local('health'),
+  traces: () => local<{ items: TraceSummary[] }>('traces').then((r) => r.items),
+  trace: (id) => local('trace', id),
+  timeline: (id, from, to) => local('timeline', id, from, to),
+  spans: (id) => local('spans', id),
+  report: (id) => local('report', id),
+  compare: (base, candidate) => local('compare', base, candidate),
+  upload: (name, body) => local('upload', name, typeof body === 'string' ? new Blob([body]) : body),
+  remove: (id) => local('remove', id),
+  window: (id, from, to) => local('window', id, from, to),
+  investigations: () => local<{ items: RunSummary[] }>('investigations').then((r) => r.items),
+  investigation: (id) => local('investigation', id),
+  investigate: () => local('investigate'),
+};
+export const api = STATIC ? inBrowser : http;
 
 /** Per-thread state time, CPU occupancy and unobserved time in [from, to]; computed by the engine (query.ts). */
 export interface WindowStats {

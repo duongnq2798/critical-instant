@@ -4,7 +4,7 @@ import type { TraceSummary } from '../api.ts';
 import type { Async } from '../lib.tsx';
 import { ErrorBox, Glyph, Loading, ProvBadge, fmtInt, fmtNs, go } from '../lib.tsx';
 
-export function Library({ traces, reload, readOnly }: { traces: Async<TraceSummary[]>; reload: () => void; readOnly: boolean }) {
+export function Library({ traces, reload, readOnly, inBrowser }: { traces: Async<TraceSummary[]>; reload: () => void; readOnly: boolean; inBrowser: boolean }) {
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<ApiError | null>(null);
@@ -30,7 +30,9 @@ export function Library({ traces, reload, readOnly }: { traces: Async<TraceSumma
         <div>
           <h1>Trace library</h1>
           <p className="lead">
-            {readOnly
+            {inBrowser
+              ? <>Add <span className="ledger">traceprinter</span> text output from any QNX 8.0 system. The engine runs in this tab: your trace is analyzed in your browser and is never uploaded. It is kept until you close the tab.</>
+              : readOnly
               ? 'Traces available in this demo. Each one is labelled with where it came from.'
               : <>Import <span className="ledger">traceprinter</span> text output from any QNX 8.0 system. Files are analyzed and stored locally in <span className="ledger">.data/</span>; nothing leaves this machine.</>}
           </p>
@@ -99,7 +101,7 @@ pnpm build:web && pnpm api     # http://127.0.0.1:8787`}</div>
                     <span style={{ color: 'var(--info)' }} title="info"><Glyph name="info" size={9} /> {t.findings.info}</span>
                   </td>
                   <td>
-                    {!readOnly && !t.id.startsWith('sample-') && (
+                    {!readOnly && !t.id.startsWith('sample-') && !(inBrowser && t.id.startsWith('qnx-')) && (
                       <button
                         className="btn btn-ghost"
                         style={{ height: 26, fontSize: 12 }}

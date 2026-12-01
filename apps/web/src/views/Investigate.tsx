@@ -26,7 +26,7 @@ function claimWindow(c: RunClaim): [number, number] | null {
 }
 const actual = (c: RunClaim) => (typeof c.verdict.actual === 'number' && NS_TYPES.has(c.assertion.type) ? fmtNs(c.verdict.actual) : String(c.verdict.actual));
 
-export function Investigate({ id, q, readOnly }: { id: string; q: URLSearchParams; readOnly: boolean }) {
+export function Investigate({ id, q, readOnly, inBrowser }: { id: string; q: URLSearchParams; readOnly: boolean; inBrowser: boolean }) {
   const [list, reload] = useAsync(() => api.investigations(), [id]);
   const runs = list.status === 'ready' ? list.data.filter((r) => r.trace.name === id) : [];
   const runId = q.get('run') ?? runs[0]?.id ?? null;
@@ -62,7 +62,7 @@ export function Investigate({ id, q, readOnly }: { id: string; q: URLSearchParam
             recomputes from the trace, so a wrong number is marked, not hidden.
           </p>
         </div>
-        {!readOnly && (
+        {!readOnly && !inBrowser && (
           <button className="btn btn-primary" disabled={busy} onClick={start}>
             {busy ? 'Investigating, about a minute…' : 'Run an investigation'}
           </button>
@@ -75,7 +75,9 @@ export function Investigate({ id, q, readOnly }: { id: string; q: URLSearchParam
         <section className="card">
           <div className="card-body muted">
             No investigation of this trace yet.
-            {readOnly
+            {inBrowser
+              ? ' This in-browser demo holds no API key, so it shows recorded runs: the QNX regression capture and the synthetic regression. Run Critical Instant locally with ANTHROPIC_API_KEY set to start new ones.'
+              : readOnly
               ? ' This demo is read-only. Recorded runs are available for the QNX regression capture and the synthetic regression.'
               : ' Run one with the button above, or from a shell: instant investigate <trace.txt>.'}
           </div>
