@@ -36,6 +36,10 @@ Multi-hop message chains (not gated; --gate-chains to gate)
 
 The capture ran on QNX 8.0 in VirtualBox, so part of the time belongs to the hypervisor. Critical Instant measures that time and refuses to blame a thread for it. The repo also bundles **synthetic** traces from its own scheduler simulator; every screen and report labels which is which.
 
+The **Evidence card** button on Diagnostics exports the same verdict as a PNG for a chat, issue or pull request. This one comes from the regression capture above:
+
+![Evidence card for the QNX 8.0 regression capture: 416 of 2,950 control_cycle runs over the 400 µs budget](docs/evidence/evidence-card-qnx-regression.png)
+
 ## Why the name
 
 In real-time scheduling theory, the **critical instant** (Liu & Layland, 1973) is the moment a task is released at the same time as every higher-priority task. That is when its response time is at its worst. If a task meets its deadline at its critical instant, it meets it always.
