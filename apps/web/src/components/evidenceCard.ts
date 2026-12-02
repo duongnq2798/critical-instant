@@ -1,0 +1,214 @@
+import type { Analysis, Provenance, SpanInstances } from '../api.ts';
+import { fmtNs } from '../lib.tsx';
+
+/**
+ * A 1200×630 PNG "evidence card" for posting a trace's verdict (chat, PR, issue).
+ * Everything on it is read from the analysis and the span instances: no number is typed by hand,
+ * and the provenance is printed on the card so a synthetic trace can never pass as a capture.
+ */
+export interface CardInput {
+  id: string;
+  name: string;
+  provenance: Provenance;
+  durationNs: number;
+  silentNs: number;
+  analysis: Analysis;
+  spans: SpanInstances | null;
+  link: string;
+}
+
+const W = 1200;
+const H = 630;
+const PAD = 64;
+
+const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+
+/** Cut text to fit `max` px, ending with an ellipsis. */
+function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
+  if (ctx.measureText(text).width <= max) return text;
+  let s = text;
+  while (s.length > 1 && ctx.measureText(s + '…').width > max) s = s.slice(0, -1);
+  return s.trimEnd() + '…';
+}
+
+export async function renderEvidenceCard(input: CardInput): Promise<HTMLCanvasElement> {
+  const c = {
+    bg: css('--bg', '#f4f3ee'),
+    surface: css('--surface-1', '#fffefb'),
+    ink: css('--ink', '#121a1e'),
+    ink2: css('--ink-2', '#3a464d'),
+    muted: css('--muted', '#5b666d'),
+    line: css('--line', '#e4e2d9'),
+    lineMajor: css('--line-major', '#d2cfc3'),
+    accent: css('--accent', '#0b6b60'),
+    warn: css('--warn', '#8a5200'),
+    crit: css('--crit', '#b3261b'),
+    synthetic: css('--synthetic', '#7a3ea6'),
+    spanOk: css('--span-ok', '#1d8556'),
+    spanOver: css('--span-over', '#c0392b'),
+  };
+  const serif = "'Instrument Serif', Georgia, serif";
+  const sans = "'Plex Sans', 'Segoe UI', system-ui, sans-serif";
+  const mono = "'Plex Mono', Consolas, ui-monospace, monospace";
+  await Promise.all([`400 64px ${serif}`, `italic 400 34px ${serif}`, `500 16px ${sans}`, `400 16px ${mono}`, `500 16px ${mono}`].map((f) => document.fonts.load(f).catch(() => null)));
+
+  const canvas = document.createElement('canvas');
+  const scale = 2;
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(scale, scale);
+
+  // paper and card
+  ctx.fillStyle = c.surface;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = c.accent;
+  ctx.fillRect(0, H - 10, W, 10);
+
+  const a = input.analysis;
+  const span = a.spans.find((s) => s.budgetNs) ?? a.spans[0];
+  const timing = a.findings.find((f) => f.rule === 'timing-budget' && f.subjects[0] === span?.thread);
+  const worstObserved = timing?.metrics?.worstObservedNs as number | undefined;
+  const unobservedPct = input.durationNs > 0 ? Math.round((100 * input.silentNs) / input.durationNs) : 0;
+
+  // eyebrow and provenance
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `500 15px ${mono}`;
+  ctx.fillStyle = c.accent;
+  ctx.fillText('CRITICAL INSTANT · EVIDENCE CARD', PAD, 64);
+  const prov =
+    input.provenance === 'live' ? { text: '◆ QNX 8.0 capture (tracelogger)', color: c.accent } : input.provenance === 'synthetic' ? { text: '◇ SYNTHETIC · simulated, not from a QNX target', color: c.synthetic } : { text: '◆ Imported traceprinter output', color: c.ink2 };
+  ctx.font = `500 15px ${mono}`;
+  ctx.fillStyle = prov.color;
+  ctx.textAlign = 'right';
+  ctx.fillText(prov.text, W - PAD, 64);
+  ctx.textAlign = 'left';
+
+  // title and verdict
+  ctx.font = `400 60px ${serif}`;
+  ctx.fillStyle = c.ink;
+  ctx.fillText(fit(ctx, input.name, W - 2 * PAD), PAD, 132);
+  const verdict = span?.budgetNs
+    ? `“${span.name}” missed its ${fmtNs(span.budgetNs)} budget in ${span.violations.toLocaleString('en-US')} of ${span.stats.count.toLocaleString('en-US')} runs (${(span.violationRate * 100).toFixed(1)}%).`
+    : (a.findings[0]?.title ?? 'No findings above thresholds.');
+  ctx.font = `italic 400 32px ${serif}`;
+  ctx.fillStyle = c.ink2;
+  ctx.fillText(fit(ctx, verdict, W - 2 * PAD), PAD, 182);
+
+  // stats row
+  const stats: { label: string; value: string; color?: string }[] = [];
+  if (span?.budgetNs) stats.push({ label: 'Budget', value: fmtNs(span.budgetNs), color: c.warn });
+  if (span) stats.push({ label: 'Runs', value: span.stats.count.toLocaleString('en-US') }, { label: 'p99', value: fmtNs(span.stats.p99) });
+  if (span?.budgetNs) stats.push({ label: 'Misses', value: span.violations.toLocaleString('en-US'), color: span.violations ? c.crit : c.ink });
+  if (worstObserved) stats.push({ label: 'Worst observed miss', value: fmtNs(worstObserved), color: c.crit });
+  if (unobservedPct >= 5) stats.push({ label: 'Unobserved', value: `${unobservedPct}%` });
+  if (!span) stats.push({ label: 'Health', value: `${a.healthScore}/100` }, { label: 'Findings', value: String(a.findings.length) });
+  let sx = PAD;
+  const colW = (W - 2 * PAD) / Math.max(stats.length, 1);
+  for (const s of stats) {
+    ctx.font = `400 14px ${sans}`;
+    ctx.fillStyle = c.muted;
+    ctx.fillText(s.label, sx, 236);
+    ctx.font = `500 28px ${mono}`;
+    ctx.fillStyle = s.color ?? c.ink;
+    ctx.fillText(fit(ctx, s.value, colW - 16), sx, 272);
+    sx += colW;
+  }
+
+  // budget line, from the real span instances
+  const top = 304;
+  const bottom = 486;
+  const left = PAD;
+  const right = W - PAD;
+  ctx.fillStyle = css('--bg', '#f4f3ee');
+  ctx.fillRect(left, top, right - left, bottom - top);
+  ctx.strokeStyle = c.lineMajor;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(left + 0.5, top + 0.5, right - left - 1, bottom - top - 1);
+  const group = input.spans?.groups.find((g) => g.budgetNs) ?? input.spans?.groups[0];
+  if (input.spans && group && group.items.length) {
+    const t0 = input.spans.start;
+    const tspan = Math.max(1, input.spans.end - t0);
+    const x = (t: number) => left + ((t - t0) / tspan) * (right - left);
+    const sorted = group.items.map((i) => i[1]).sort((p, q) => p - q);
+    const p99 = sorted[Math.min(sorted.length - 1, Math.floor(0.99 * sorted.length))] ?? 0;
+    const b = group.budgetNs ?? 0;
+    const maxD = Math.max(b * 1.6, Math.min(sorted[sorted.length - 1], Math.max(b * 4, p99 * 1.25)), 1);
+    const y = (d: number) => bottom - 8 - (Math.min(d, maxD) / maxD) * (bottom - top - 20);
+    // silent gaps: hatched, never blamed on a thread
+    ctx.save();
+    ctx.beginPath();
+    for (const [g0, g1] of input.spans.gaps ?? []) ctx.rect(x(g0), top + 1, Math.max(1, x(g1) - x(g0)), bottom - top - 2);
+    ctx.clip();
+    ctx.strokeStyle = c.lineMajor;
+    for (let i = -(bottom - top); i < right - left; i += 7) {
+      ctx.beginPath();
+      ctx.moveTo(left + i, bottom);
+      ctx.lineTo(left + i + (bottom - top), top);
+      ctx.stroke();
+    }
+    ctx.restore();
+    const bw = Math.max(1, ((right - left) / group.items.length) * 0.62);
+    for (const [t, d] of group.items) {
+      const over = b > 0 && d > b;
+      ctx.fillStyle = over ? c.spanOver : c.spanOk;
+      const yy = y(d);
+      ctx.fillRect(x(t), yy, bw, bottom - 8 - yy);
+    }
+    if (b > 0) {
+      ctx.strokeStyle = c.warn;
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(left, y(b));
+      ctx.lineTo(right, y(b));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = `500 13px ${mono}`;
+      const label = `budget ${fmtNs(b)}`;
+      const lw = ctx.measureText(label).width;
+      ctx.fillStyle = c.surface;
+      ctx.fillRect(right - lw - 14, y(b) - 20, lw + 8, 17);
+      ctx.fillStyle = c.warn;
+      ctx.fillText(label, right - lw - 10, y(b) - 7);
+    }
+  } else {
+    ctx.font = `400 16px ${sans}`;
+    ctx.fillStyle = c.muted;
+    ctx.fillText('No probe spans in this trace.', left + 16, top + 40);
+  }
+  ctx.font = `400 13px ${sans}`;
+  ctx.fillStyle = c.muted;
+  const legend = `${group ? `${group.name} on thread ${group.thread} · each bar is one run · red = over budget` : ''}${unobservedPct >= 5 ? ' · hatched = no event on any CPU (not observed)' : ''}`;
+  ctx.fillText(fit(ctx, legend, W - 2 * PAD), PAD, 508);
+
+  // the next most important finding (the verdict line already states the budget one), and where to check it
+  const rank = { critical: 0, warning: 1, info: 2 } as const;
+  const next = a.findings.filter((f) => f !== timing && f.severity !== 'info').sort((p, q) => rank[p.severity] - rank[q.severity])[0];
+  const more = a.findings.filter((f) => f.severity !== 'info').length - (timing ? 1 : 0) - (next ? 1 : 0);
+  if (next) {
+    ctx.font = `500 17px ${sans}`;
+    ctx.fillStyle = next.severity === 'critical' ? c.crit : c.warn;
+    const tag = next.severity === 'critical' ? 'Also critical:' : 'Also:';
+    ctx.fillText(tag, PAD, 552);
+    const tw = ctx.measureText(tag + ' ').width;
+    ctx.fillStyle = c.ink;
+    ctx.fillText(fit(ctx, `${next.title}${more > 0 ? `  (+${more} more findings)` : ''}`, W - 2 * PAD - tw), PAD + tw, 552);
+  }
+  ctx.font = `400 13px ${mono}`;
+  ctx.fillStyle = c.muted;
+  ctx.fillText(fit(ctx, `Computed from the ${input.provenance === 'synthetic' ? 'simulated' : 'kernel'} trace, not typed in · ${input.link}`, W - 2 * PAD), PAD, 588);
+  return canvas;
+}
+
+export async function downloadEvidenceCard(input: CardInput): Promise<void> {
+  const canvas = await renderEvidenceCard(input);
+  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+  if (!blob) throw new Error('could not render the card');
+  const url = URL.createObjectURL(blob);
+  const el = document.createElement('a');
+  el.href = url;
+  el.download = `instant-evidence-${input.id}.png`;
+  el.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

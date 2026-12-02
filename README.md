@@ -54,7 +54,8 @@ Critical Instant does that reading deterministically:
 | Why did this run miss? | For the worst instance it measures how long the thread was READY vs SEND/REPLY-blocked vs RUNNING, then lists who ran on which CPU during that window. |
 | Is anything waiting too long for a CPU? | READY→RUNNING scheduling latency per thread (p50/p99/max), severity scaled by priority rank. |
 | Where does message passing hurt? | Every `MsgSend` is paired with the server thread that received it, from the kernel's COMM events (by rcvid). For a p99 round trip it shows what the server did: ran its handler, sat READY while something else held the CPU, or went back to `MsgReceive()` and deferred the reply. When the server was itself waiting on another server, it follows the chain hop by hop (client → server → that server's server) and says what the last one did. |
-| Did this change make timing worse? | `instant compare` matches threads across boots and fails CI on regressions. |
+| Did this change make timing worse? | `instant compare` matches threads across boots and fails CI on regressions. It also lines up multi-hop message chains and compares each hop (`--gate-chains` to gate them). |
+| How do I show someone? | Diagnostics exports a Markdown evidence report and a 1200×630 PNG evidence card, both drawn from the trace's own numbers. A synthetic trace says SYNTHETIC on the card. |
 
 ## What's in the box
 

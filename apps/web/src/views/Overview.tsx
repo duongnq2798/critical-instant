@@ -4,6 +4,7 @@ import type { Severity } from '../api.ts';
 import { Empty, ErrorBox, Loading, fmtInt, fmtNs, useAsync } from '../lib.tsx';
 import { BudgetStrip } from '../components/BudgetStrip.tsx';
 import { FindingCard } from '../components/FindingCard.tsx';
+import { downloadEvidenceCard } from '../components/evidenceCard.ts';
 
 /** "instant-demo/control [794651:3]" -> "instant-demo/control"; the full label stays in the row's tooltip. */
 const shortLabel = (l: string) => l.replace(/\s*\[\d+:\d+\]$/, '');
@@ -22,6 +23,7 @@ export function Overview({ id }: { id: string }) {
   const [t, retry] = useAsync(() => api.trace(id), [id]);
   const [spans] = useAsync(() => api.spans(id), [id]);
   const [sev, setSev] = useState<Severity | 'all'>('all');
+  const [cardBusy, setCardBusy] = useState(false);
 
   if (t.status === 'loading') return <div className="page"><Loading label="Analyzing trace" /></div>;
   if (t.status === 'error') return <div className="page"><ErrorBox error={t.error} retry={retry} /></div>;
@@ -42,6 +44,15 @@ export function Overview({ id }: { id: string }) {
     el.click();
     URL.revokeObjectURL(url);
   };
+  const card = async () => {
+    setCardBusy(true);
+    try {
+      const link = `${location.origin}${location.pathname}#/t/${encodeURIComponent(id)}/overview`;
+      await downloadEvidenceCard({ id, name: t.data.name, provenance: t.data.provenance, durationNs: t.data.durationNs, silentNs: t.data.silentNs, analysis: a, spans: spans.status === 'ready' ? spans.data : null, link });
+    } finally {
+      setCardBusy(false);
+    }
+  };
 
   return (
     <div className="page fade-in">
@@ -51,8 +62,9 @@ export function Overview({ id }: { id: string }) {
           <h1>{t.data.name.replace(/ · /g, '\u00a0· ')}</h1>
           <p className="lead">{a.meta.note ?? `${a.meta.sysname ?? 'QNX'} trace · ${a.meta.cpuCount} CPUs`}</p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <a className="btn" href={`#/t/${encodeURIComponent(id)}/timeline`} style={{ textDecoration: 'none' }}>Open timeline</a>
+          <button className="btn" onClick={card} disabled={cardBusy} title="A 1200×630 PNG of this verdict, for a chat, issue or pull request">{cardBusy ? 'Drawing…' : 'Evidence card'}</button>
           <button className="btn btn-primary" onClick={download}>Export evidence report</button>
         </div>
       </div>

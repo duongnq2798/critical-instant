@@ -1,8 +1,44 @@
 import { api } from '../api.ts';
-import type { TraceSummary } from '../api.ts';
+import type { Evidence, TraceSummary } from '../api.ts';
 import type { Async } from '../lib.tsx';
 import { ErrorBox, Glyph, ProvBadge, Skeleton, fmtInt, fmtNs, useAsync } from '../lib.tsx';
 import { BudgetStrip } from '../components/BudgetStrip.tsx';
+
+/**
+ * A first-visit path: four real stops in this trace, in the order a reviewer would ask.
+ * The first stop opens the exact window of the finding's first piece of evidence.
+ */
+function Tour({ id, live, ev }: { id: string; live: boolean; ev?: Evidence }) {
+  const t = encodeURIComponent(id);
+  const win = ev && ev.end !== undefined
+    ? (() => {
+        const pad = Math.max((ev.end - ev.start) * 0.35, 300_000);
+        return `#/t/${t}/timeline?from=${Math.round(ev.start - pad)}&to=${Math.round(ev.end + pad)}&hl=${Math.round(ev.start)},${Math.round(ev.end)}${ev.thread ? `&thread=${encodeURIComponent(ev.thread)}` : ''}`;
+      })()
+    : `#/t/${t}/timeline`;
+  const stops: [string, string, string][] = [
+    ['Open the worst miss', ev ? `${ev.label.charAt(0).toUpperCase()}${ev.label.slice(1)}${ev.value ? `, ${ev.value}` : ''}: who ran, who waited, which message was in flight.` : 'The timeline at the moment the budget broke.', win],
+    ['Read the investigation', `Claude walks the trace with read-only tools; the engine re-checks every claim it makes.${live ? '' : ' Recorded run.'}`, `#/t/${t}/investigate`],
+    ['Run the regression gate', 'Baseline against candidate, the same check instant compare runs in CI.', '#/compare'],
+    ['Share the verdict', 'Export a Markdown evidence report or a PNG evidence card from Diagnostics.', `#/t/${t}/overview`],
+  ];
+  return (
+    <section className="tour" aria-labelledby="tour-h">
+      <h2 id="tour-h">First visit? Four stops, about three minutes</h2>
+      <ol>
+        {stops.map(([title, text, href], i) => (
+          <li key={title}>
+            <a href={href}>
+              <span className="tour-n ledger">{i + 1}</span>
+              <span className="tour-t">{title} <Glyph name="arrow" size={11} /></span>
+              <span className="tour-d ink2">{text}</span>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
 
 /** Prefer the real QNX capture; fall back to the synthetic demo only when it is missing. */
 const HERO_ORDER = ['qnx-regression', 'sample-regression'];
@@ -71,6 +107,8 @@ export function Home({ traces }: { traces: Async<TraceSummary[]> }) {
           </div>
         )}
       </section>
+
+      {demo && top && <Tour id={demo.id} live={demo.provenance === 'live'} ev={top.evidence[0]} />}
 
       <ol className="process" aria-label="How it works">
         {[
