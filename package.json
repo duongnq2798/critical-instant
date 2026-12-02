@@ -11,6 +11,7 @@
   "scripts": {
     "test": "node --test \"packages/*/test/*.test.ts\" \"apps/api/test/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
+    "contrast": "node apps/web/scripts/contrast.ts",
     "samples": "node packages/cli/src/main.ts sample --out examples/traces",
     "api": "node apps/api/src/server.ts",
     "web": "pnpm --filter @critical-instant/web dev",

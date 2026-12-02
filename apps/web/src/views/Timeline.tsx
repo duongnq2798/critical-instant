@@ -6,27 +6,33 @@ import { ErrorBox, Skeleton, fmtAt, fmtNs, useAsync } from '../lib.tsx';
 import { CursorReadout, useCursorStats } from '../components/CursorReadout.tsx';
 import type { Cursors } from '../components/CursorReadout.tsx';
 
-const LABEL_W = 230;
 const AXIS_H = 28;
 const CPU_H = 18;
 const IRQ_H = 12;
 const LANE_H = 22;
 
+// Colours are CSS tokens (see styles.css) so the DOM legend and the canvas share one palette.
 const STATE_COLOR: Record<string, string> = {
-  RUNNING: '#4da3ff',
-  READY: '#ffb020',
-  SEND: '#a78bfa',
-  REPLY: '#a78bfa',
-  RECEIVE: '#5d5390',
-  MUTEX: '#8a92a3',
-  CONDVAR: '#6b7385',
-  SEM: '#6b7385',
-  JOIN: '#6b7385',
-  INTR: '#6b7385',
+  RUNNING: 'var(--st-running)',
+  READY: 'var(--st-ready)',
+  SEND: 'var(--st-ipc)',
+  REPLY: 'var(--st-ipc)',
+  RECEIVE: 'var(--st-receive)',
+  MUTEX: 'var(--st-mutex)',
+  CONDVAR: 'var(--st-blocked)',
+  SEM: 'var(--st-blocked)',
+  JOIN: 'var(--st-blocked)',
+  INTR: 'var(--st-blocked)',
 };
-const stateColor = (s: string) => STATE_COLOR[s] ?? '#2a303c';
-/** Message-passing links (paired from COMM events): same family as SEND/REPLY, lighter so they read over the lanes. */
-const MSG_COLOR = '#d9ccff';
+const stateColor = (s: string) => STATE_COLOR[s] ?? 'var(--st-sleep)';
+/** "instant-demo/sensor [794651:2]" -> "sensor"; a label without a thread name keeps its process ("devb-eide"). */
+const phoneLaneLabel = (l: string) => {
+  const base = l.replace(/\s*\[[^\]]*\]$/, '');
+  const slash = base.indexOf('/');
+  return slash >= 0 && slash < base.length - 1 ? base.slice(slash + 1) : base;
+};
+// message arrows
+const MSG_COLOR = 'var(--st-msg)';
 /** Above this many exchanges in view the links become noise; zoom in to see them. */
 const MAX_MSG_LINKS = 400;
 const stateHeight = (s: string) => (s === 'RUNNING' ? 1 : s === 'READY' ? 0.62 : s === 'SEND' || s === 'REPLY' ? 0.42 : s === 'RECEIVE' ? 0.22 : 0.14);
@@ -120,6 +126,8 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(1000);
+  // Thread-name column: narrower on phones so the plot keeps most of the width.
+  const LABEL_W = width < 640 ? 132 : 230;
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
@@ -152,6 +160,14 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
     const line = css.getPropertyValue('--line').trim();
     const mono = css.getPropertyValue('--font-ledger').trim();
     const ui = css.getPropertyValue('--font-ui').trim();
+    // canvas cannot read var(): resolve tokens once per draw
+    const resolved = new Map<string, string>();
+    const paint = (v: string) => {
+      if (!v.startsWith('var(')) return v;
+      let c = resolved.get(v);
+      if (c === undefined) resolved.set(v, (c = css.getPropertyValue(v.slice(4, -1)).trim()));
+      return c;
+    };
 
     // axis + grid
     const step = niceStep(b - a, plotW);
@@ -211,9 +227,9 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
       const x0 = Math.max(LABEL_W, X(hl[0]));
       const x1 = Math.min(width, X(hl[1]));
       if (x1 > x0) {
-        g.fillStyle = 'rgba(255, 93, 93, 0.10)';
+        g.fillStyle = 'rgba(179, 38, 27, 0.08)';
         g.fillRect(x0, AXIS_H, x1 - x0, height - AXIS_H);
-        g.strokeStyle = 'rgba(255, 93, 93, 0.75)';
+        g.strokeStyle = 'rgba(179, 38, 27, 0.7)';
         g.setLineDash([4, 3]);
         g.strokeRect(x0 + 0.5, AXIS_H + 0.5, x1 - x0 - 1, height - AXIS_H - 1);
         g.setLineDash([]);
@@ -227,7 +243,7 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
       const cx0 = Math.max(LABEL_W, x0);
       const cx1 = Math.min(LABEL_W + plotW, x1);
       if (cx1 > cx0) {
-        g.fillStyle = 'rgba(230, 238, 242, 0.06)';
+        g.fillStyle = 'rgba(18, 26, 30, 0.05)';
         g.fillRect(cx0, AXIS_H, cx1 - cx0, height - AXIS_H);
         const txt = `B − A  ${fmtNs(Math.abs(cur[1] - cur[0]))}`;
         g.font = `500 11px ${mono}`;
@@ -279,7 +295,7 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
     for (const [s, e] of data.interrupts) {
       const x0 = X(s);
       const w = Math.max(1, (e - s) * k);
-      g.fillStyle = e - s > 50_000 ? '#ff5d5d' : '#9aa7ff';
+      g.fillStyle = paint(e - s > 50_000 ? 'var(--span-over)' : 'var(--info)');
       g.fillRect(x0, iy + 1, w, IRQ_H - 2);
     }
     g.restore();
@@ -288,12 +304,18 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
     lanes.forEach((ln, i) => {
       const y = laneTop + i * LANE_H;
       if (focus === ln.key) {
-        g.fillStyle = 'rgba(77, 163, 255, 0.08)';
+        g.fillStyle = paint('var(--accent-soft)');
         g.fillRect(0, y, width, LANE_H);
       }
-      g.fillStyle = focus === ln.key ? '#4da3ff' : ink2;
+      g.fillStyle = focus === ln.key ? paint('var(--accent)') : ink2;
       g.font = `12px ${ui}`;
-      const label = ln.label.length > 30 ? ln.label.slice(0, 29) + '…' : ln.label;
+      const room = LABEL_W - (ln.prio != null ? 44 : 16);
+      // On a phone the column is narrow: show the thread's own name (sensor, control, ipi_cpu_0), not its process.
+      let label = LABEL_W < 200 ? phoneLaneLabel(ln.label) : ln.label;
+      if (g.measureText(label).width > room) {
+        while (label.length > 1 && g.measureText(label + '…').width > room) label = label.slice(0, -1);
+        label += '…';
+      }
       g.fillText(label, 10, y + LANE_H / 2);
       if (ln.prio != null) {
         g.fillStyle = muted;
@@ -309,7 +331,7 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
         const x0 = X(s);
         const w = Math.max(0.6, (e - s) * k);
         const hgt = (LANE_H - 6) * stateHeight(st);
-        g.fillStyle = stateColor(st);
+        g.fillStyle = paint(stateColor(st));
         g.fillRect(x0, y + LANE_H - 3 - hgt, w, hgt);
       }
       // probe spans on this lane
@@ -317,7 +339,7 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
         if (sp.key !== ln.key) continue;
         const bud = budgets.get(sp.name);
         const over = bud != null && sp.end - sp.start > bud;
-        g.fillStyle = over ? '#ff5d5d' : '#3ddc97';
+        g.fillStyle = paint(over ? 'var(--span-over)' : 'var(--span-ok)');
         g.fillRect(X(sp.start), y + 1, Math.max(1, (sp.end - sp.start) * k), 2);
       }
       g.restore();
@@ -343,12 +365,13 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
           g.lineTo(x1 - 7 * Math.cos(ang + 0.42), y1 - 7 * Math.sin(ang + 0.42));
           g.closePath();
         };
-        // dark halo first, so the link reads over RUNNING / READY bars
-        for (const [color, w] of [[halo, 4], [MSG_COLOR, 1.6]] as const) {
+        // a paper-coloured halo first, so the link reads over RUNNING / READY bars
+        const msgColor = paint(MSG_COLOR);
+        for (const [color, w] of [[halo, 4], [msgColor, 1.6]] as const) {
           g.strokeStyle = color;
           g.fillStyle = color;
           g.lineWidth = w;
-          g.setLineDash(dashed && color === MSG_COLOR ? [3, 2] : []);
+          g.setLineDash(dashed && color === msgColor ? [3, 2] : []);
           g.beginPath();
           g.moveTo(x0, y0);
           g.lineTo(x1, y1);
@@ -393,7 +416,7 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
         return clampView(t - (t - a) * factor, t + (b - t) * factor);
       });
     },
-    [plotW, clampView],
+    [plotW, clampView, LABEL_W],
   );
   const pan = useCallback((frac: number) => setView(([a, b]) => clampView(a + (b - a) * frac, b + (b - a) * frac)), [clampView]);
 
@@ -408,7 +431,7 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
     };
     cv.addEventListener('wheel', onWheel, { passive: false });
     return () => cv.removeEventListener('wheel', onWheel);
-  }, [zoomAt, pan]);
+  }, [zoomAt, pan, LABEL_W]);
 
   const drag = useRef<{ x: number; view: [number, number] } | null>(null);
   const [tip, setTip] = useState<{ x: number; y: number; lines: string[] } | null>(null);
@@ -473,8 +496,8 @@ export function Timeline({ id, q }: { id: string; q: URLSearchParams }) {
         <span><i style={{ background: STATE_COLOR.READY }} />READY (waiting for a CPU)</span>
         <span><i style={{ background: STATE_COLOR.REPLY }} />SEND / REPLY blocked</span>
         <span><i style={{ background: STATE_COLOR.RECEIVE }} />RECEIVE blocked</span>
-        <span><i style={{ background: '#2a303c' }} />sleeping / other</span>
-        <span><i style={{ background: '#3ddc97', height: 3 }} />probe span · <span style={{ color: 'var(--crit)' }}>red = over budget</span></span>
+        <span><i style={{ background: 'var(--st-sleep)' }} />sleeping / other</span>
+        <span><i style={{ background: 'var(--span-ok)', height: 3 }} />probe span · <span style={{ color: 'var(--crit)' }}>red = over budget</span></span>
         {data && data.gaps.length > 0 && <span><i className="hatch" />unobserved: no event on any CPU</span>}
         {data && (data.messages?.length ?? 0) > 0 && (
           <span>

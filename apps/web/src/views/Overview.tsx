@@ -47,7 +47,8 @@ export function Overview({ id }: { id: string }) {
     <div className="page fade-in">
       <div className="page-head">
         <div>
-          <h1>{t.data.name}</h1>
+          {/* keep "·" with the word before it, so a wrapped title never starts a line with it */}
+          <h1>{t.data.name.replace(/ · /g, '\u00a0· ')}</h1>
           <p className="lead">{a.meta.note ?? `${a.meta.sysname ?? 'QNX'} trace · ${a.meta.cpuCount} CPUs`}</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -57,12 +58,12 @@ export function Overview({ id }: { id: string }) {
       </div>
 
       <div className="grid g-4" style={{ marginBottom: 16 }}>
-        <div className="card kpi">
+        <div className="card kpi" data-tone={a.healthScore >= 85 ? 'ok' : a.healthScore >= 60 ? 'warn' : 'crit'}>
           <div className="kpi-label">Timing health</div>
           <div className="kpi-value" style={{ color: healthTone(a.healthScore) }}>{a.healthScore}<span className="muted" style={{ fontSize: 16 }}>/100</span></div>
           <div className="kpi-sub">{counts.critical} critical · {counts.warning} warning · {counts.info} info</div>
         </div>
-        <div className="card kpi">
+        <div className="card kpi" data-tone={!budgeted ? undefined : budgeted.stats.max > (budgeted.budgetNs ?? Infinity) ? 'crit' : 'ok'}>
           <div className="kpi-label">Worst {budgeted?.name ?? 'span'}</div>
           <div className="kpi-value" style={{ color: budgeted && budgeted.stats.max > (budgeted.budgetNs ?? Infinity) ? 'var(--crit)' : 'var(--ink)' }}>
             {budgeted ? fmtNs(budgeted.stats.max) : '—'}
@@ -72,7 +73,7 @@ export function Overview({ id }: { id: string }) {
             {worstObserved != null && budgeted && worstObserved < budgeted.stats.max && <> · mostly unobserved; worst observed {fmtNs(worstObserved)}</>}
           </div>
         </div>
-        <div className="card kpi">
+        <div className="card kpi" data-tone={!budgeted ? undefined : budgeted.violations > 0 ? 'warn' : 'ok'}>
           <div className="kpi-label">Budget misses</div>
           <div className="kpi-value">{budgeted ? fmtInt(budgeted.violations) : '—'}</div>
           <div className="kpi-sub">{budgeted ? `${(budgeted.violationRate * 100).toFixed(1)}% of ${fmtInt(budgeted.stats.count)} runs` : 'add probes to declare budgets'}</div>

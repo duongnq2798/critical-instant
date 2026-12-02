@@ -14,6 +14,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm contrast
       - run: pnpm build:web
       - name: Timing regression gate demo (expected to fail on the synthetic regression)
         run: |
