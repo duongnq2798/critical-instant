@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
-import { analyzeTrace, parseTraceText, renderMarkdownReport } from '../src/index.ts';
+import { analyzeTrace, chainChangeLines, compareAnalyses, parseTraceText, renderComparisonMarkdown, renderMarkdownReport } from '../src/index.ts';
 
 // 1 GHz, so one cycle is one nanosecond. Same layout as real QNX 8.0 traceprinter output (see ipc.test.ts).
 const ev = (t: number, cpu: number, cls: string, name: string, args: string) =>
@@ -131,4 +131,28 @@ test('real QNX 8.0 captures: unmodified system servers form multi-hop chains', (
   assert.ok(names.some((n) => n.endsWith('> procnto-smp-instr/proc_pool_thread > devb-eide/fsys_resmgr')), names.join('\n'));
   const md = renderMarkdownReport(analysis);
   assert.match(md, /## Multi-hop message chains/);
+});
+
+test('compare matches chains across boots; chain hops gate only with gateChains', () => {
+  const load = (f: string) => analyzeTrace(parseTraceText(gunzipSync(readFileSync(new URL(`../../../examples/traces/${f}`, import.meta.url))).toString('utf8'))).analysis;
+  const base = load('qnx80-vbox-baseline.txt.gz');
+  const cand = load('qnx80-vbox-regression.txt.gz');
+
+  const plain = compareAnalyses(base, cand);
+  assert.equal(plain.chainsGated, false);
+  assert.equal(plain.regressions.length, 20, 'chains do not change the default verdict');
+  // pids and server tids differ between the two boots, yet the chains line up by name
+  const usb = plain.chains.find((c) => c.chain === 'io-sock/iousb_poll_tq #34 -> io-usb-otg/usbdi_resmgr -> procnto-smp-instr/proc_pool_thread');
+  assert.ok(usb, plain.chains.map((c) => c.chain).join('\n'));
+  assert.equal(usb.status, 'matched');
+  assert.equal(usb.hops[0].delta, null, 'a hop with a handful of exchanges is not compared');
+  assert.ok(usb.hops[1].delta?.regression, 'the procnto hop p99 got worse');
+  assert.equal(plain.chains.find((c) => c.chain.startsWith('unnamed process #1 -> '))?.status, 'matched');
+  assert.match(renderComparisonMarkdown(plain), /## Multi-hop message chains[\s\S]*worse \(not gated\)/);
+  assert.ok(chainChangeLines(plain).some((l) => /hop 2 p99 .* 1\.34× worse \(not gated\)/.test(l)));
+
+  const gated = compareAnalyses(base, cand, { gateChains: true });
+  assert.equal(gated.regressions.length, 21);
+  assert.ok(gated.regressions.some((d) => d.subject.startsWith('chain hop io-usb-otg/usbdi_resmgr -> procnto')));
+  assert.equal(compareAnalyses(base, base, { gateChains: true }).verdict, 'pass');
 });

@@ -1,4 +1,4 @@
-import type { Comparison } from './compare.ts';
+import type { ChainDelta, ChainHopDelta, Comparison } from './compare.ts';
 import { fmtNs } from './stats.ts';
 import type { Analysis } from './types.ts';
 
@@ -95,5 +95,41 @@ export function renderComparisonMarkdown(c: Comparison): string {
   }
   if (c.newFindings.length) L.push('## New findings', '', ...c.newFindings.map((f) => `- ${f}`), '');
   if (c.resolvedFindings.length) L.push('## Resolved findings', '', ...c.resolvedFindings.map((f) => `- ${f}`), '');
+  if (c.chains.length) {
+    L.push(
+      '## Multi-hop message chains',
+      '',
+      c.chainsGated
+        ? 'Chain hops are part of the verdict (`--gate-chains`). A hop is compared only when both runs have at least 20 fully observed exchanges on it.'
+        : 'Shown for review, not part of the verdict; pass `--gate-chains` to gate them. A hop is compared only when both runs have at least 20 fully observed exchanges on it.',
+      '',
+      '| Chain | Hop | Baseline p99 (n) | Candidate p99 (n) | Change |',
+      '|---|---|---|---|---|',
+    );
+    for (const ch of c.chains) {
+      ch.hops.forEach((h, i) => L.push(`| ${i === 0 ? `${ch.chain} (${chainStatus(ch)})` : ''} | ${i + 1} | ${hopCell(h.baseline)} | ${hopCell(h.candidate)} | ${hopChange(h, c.chainsGated)} |`));
+    }
+    L.push('');
+  }
   return L.join('\n');
+}
+
+const chainStatus = (ch: ChainDelta) => (ch.status === 'matched' ? `${ch.baselineCount} → ${ch.candidateCount} exchanges` : ch.status === 'new' ? 'new in candidate' : 'not in candidate');
+const hopCell = (s: ChainHopDelta['baseline']) => (s && s.count ? `${fmtNs(s.p99)} (${s.count})` : '-');
+function hopChange(h: ChainHopDelta, gated: boolean): string {
+  if (!h.delta) return h.baseline?.count && h.candidate?.count ? 'too few exchanges to compare' : '-';
+  const r = h.delta.ratio !== null ? `${h.delta.ratio.toFixed(2)}× ` : '';
+  if (h.delta.regression) return `${r}worse${gated ? '' : ' (not gated)'}`;
+  if (h.delta.improvement) return `${r}better`;
+  return `${r}within tolerance`;
+}
+
+/** Plain-text lines for terminals: one line per chain, then one per hop. */
+export function chainChangeLines(c: Comparison): string[] {
+  const out: string[] = [];
+  for (const ch of c.chains) {
+    out.push(`${ch.chain}  (${chainStatus(ch)})`);
+    ch.hops.forEach((h, i) => out.push(`  hop ${i + 1} p99 ${hopCell(h.baseline)} → ${hopCell(h.candidate)}: ${hopChange(h, c.chainsGated)}`));
+  }
+  return out;
 }

@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import {
   analyzeTrace,
   compareAnalyses,
+  chainChangeLines,
   fmtNs,
   parseTraceText,
   renderComparisonMarkdown,
@@ -50,6 +51,7 @@ ${bold('COMMON OPTIONS')}
   --budget <span=us>         Timing budget for a probe span (repeatable)
   --latency-us <n>           Ready-latency finding threshold (default 200)
   --tolerance <0..1>         compare: relative change counted as regression (default 0.2)
+  --gate-chains              compare: a slower multi-hop chain hop also fails the check
 
 ${bold('CAPTURE ON THE TARGET')}
   tracelogger -s 3 -w -f /tmp/run.kev && traceprinter -f /tmp/run.kev -o /tmp/run.txt
@@ -121,6 +123,7 @@ async function main() {
       baseline: { type: 'string' },
       'max-tool-calls': { type: 'string' },
       'fail-on-miss': { type: 'boolean' },
+      'gate-chains': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -157,7 +160,7 @@ async function main() {
       if (tol !== undefined && !(tol > 0 && tol < 10)) fail('--tolerance must be a positive fraction, e.g. 0.2');
       const a = analyzeTrace(loadTrace(rest[0], { cyclesPerSec: cps }), aopts).analysis;
       const b = analyzeTrace(loadTrace(rest[1], { cyclesPerSec: cps }), aopts).analysis;
-      const cmp = compareAnalyses(a, b, { tolerance: tol });
+      const cmp = compareAnalyses(a, b, { tolerance: tol, gateChains: values['gate-chains'] });
       if (values.json) console.log(JSON.stringify(cmp, null, 2));
       else if (values.out) {
         writeFileSync(values.out, renderComparisonMarkdown(cmp));
@@ -168,6 +171,11 @@ async function main() {
         for (const d of cmp.regressions) console.log(`  ${c('31', '▲')} ${d.subject} ${d.metric}: ${d.unit === 'ns' ? `${fmtNs(d.baseline)} → ${fmtNs(d.candidate)}` : `${d.baseline.toFixed(1)} → ${d.candidate.toFixed(1)}`}${d.ratio ? dim(` (${d.ratio.toFixed(2)}×)`) : ''}`);
         for (const d of cmp.improvements.slice(0, 5)) console.log(`  ${c('32', '▼')} ${d.subject} ${d.metric}`);
         for (const f of cmp.newFindings) console.log(`  ${c('33', '+')} new: ${f}`);
+        if (cmp.chains.length) {
+          console.log(`
+${bold('Multi-hop message chains')} ${dim(cmp.chainsGated ? '(gated)' : '(not gated; --gate-chains to gate)')}`);
+          for (const l of chainChangeLines(cmp)) console.log(`  ${l.startsWith('  ') ? dim(l) : l}`);
+        }
       }
       process.exitCode = cmp.verdict === 'pass' ? 0 : 1;
       return;

@@ -1,5 +1,5 @@
 import { api } from '../api.ts';
-import type { MetricDelta, SpanInstances, TraceSummary } from '../api.ts';
+import type { ChainDelta, ChainHopDelta, MetricDelta, SpanInstances, Stats, TraceSummary } from '../api.ts';
 import { BudgetStrip, budgetScale } from '../components/BudgetStrip.tsx';
 import { Empty, ErrorBox, Glyph, Loading, ProvBadge, fmtNs, go, useAsync } from '../lib.tsx';
 
@@ -115,6 +115,7 @@ export function Compare({ traces, q }: { traces: TraceSummary[]; q: URLSearchPar
                 </section>
               </aside>
             </div>
+            {c.chains && c.chains.length > 0 && <ChainChanges chains={c.chains} gated={!!c.chainsGated} />}
           </>
         );
       })()}
@@ -134,6 +135,51 @@ function GateLines({ a, b, ids }: { a: SpanInstances; b: SpanInstances; ids: [st
       <div className="card-body" style={{ display: 'grid', gap: 14 }}>
         <div><div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Baseline</div><BudgetStrip traceId={ids[0]} data={a} height={96} compact scaleMax={scale} /></div>
         <div><div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Candidate</div><BudgetStrip traceId={ids[1]} data={b} height={96} compact scaleMax={scale} /></div>
+      </div>
+    </section>
+  );
+}
+
+const hopCell = (s: Stats | null) => (s && s.count ? <>{fmtNs(s.p99)} <span className="muted">({s.count})</span></> : <span className="muted">-</span>);
+
+function HopChange({ h, gated }: { h: ChainHopDelta; gated: boolean }) {
+  if (!h.delta) return <span className="muted">{h.baseline?.count && h.candidate?.count ? 'too few exchanges' : '-'}</span>;
+  const r = h.delta.ratio !== null ? `${h.delta.ratio.toFixed(2)}× ` : '';
+  if (h.delta.regression) return <span style={{ color: gated ? 'var(--crit)' : 'var(--warn)' }}><Glyph name={gated ? 'miss' : 'warn'} size={10} /> {r}worse{gated ? '' : ', not gated'}</span>;
+  if (h.delta.improvement) return <span style={{ color: 'var(--ok)' }}><Glyph name="ok" size={10} /> {r}better</span>;
+  return <span className="ink2">{r}within tolerance</span>;
+}
+
+/** Multi-hop chains matched across the two runs; a hop is compared only with 20+ exchanges on both sides. */
+function ChainChanges({ chains, gated }: { chains: ChainDelta[]; gated: boolean }) {
+  return (
+    <section className="card" aria-labelledby="ch-h" style={{ marginTop: 16 }}>
+      <div className="card-head"><h2 id="ch-h">Multi-hop message chains</h2></div>
+      <div className="card-body" style={{ overflowX: 'auto' }}>
+        <p className="ink2" style={{ margin: '0 0 12px', fontSize: 13, maxWidth: '72ch' }}>
+          {gated ? 'Chain hops count toward the verdict (--gate-chains).' : <>Shown for review, not part of the verdict. Add <span className="ledger" style={{ whiteSpace: 'nowrap' }}>--gate-chains</span> to gate them.</>} A hop is compared only when both runs have at least 20 fully observed exchanges on it. Servers are matched by name, since their pids change between boots.
+        </p>
+        <table>
+          <thead><tr><th>Chain and hop</th><th className="num">Baseline p99 (n)</th><th className="num">Candidate p99 (n)</th><th>Change</th></tr></thead>
+          {chains.map((ch) => (
+            <tbody key={ch.chain}>
+              <tr>
+                <td colSpan={4} className="ledger" style={{ fontWeight: 500, paddingTop: 14 }}>
+                  {ch.chain.split(' -> ').join(' → ')}{' '}
+                  <span className="muted" style={{ fontWeight: 400 }}>{ch.status === 'matched' ? `· ${ch.baselineCount} → ${ch.candidateCount} exchanges` : ch.status === 'new' ? '· new in candidate' : '· not in candidate'}</span>
+                </td>
+              </tr>
+              {ch.hops.map((h, i) => (
+                <tr key={i}>
+                  <td className="ledger muted" style={{ paddingLeft: 20 }}>hop {i + 1}: {h.hop.split(' -> ').map((p) => p.split('/').pop()).join(' → ')}</td>
+                  <td className="num">{hopCell(h.baseline)}</td>
+                  <td className="num">{hopCell(h.candidate)}</td>
+                  <td><HopChange h={h} gated={gated} /></td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
       </div>
     </section>
   );

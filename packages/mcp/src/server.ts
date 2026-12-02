@@ -62,8 +62,8 @@ const TOOLS = [
   },
   {
     name: 'compare_traces',
-    description: 'Regression check between a baseline and a candidate trace. Returns pass/fail, regressions and new findings.',
-    inputSchema: { type: 'object', properties: { baseline: pathProp, candidate: pathProp, tolerance: { type: 'number', description: 'Relative change counted as regression, default 0.2' } }, required: ['baseline', 'candidate'] },
+    description: 'Regression check between a baseline and a candidate trace. Returns pass/fail, regressions, new findings and multi-hop message chains matched across the runs.',
+    inputSchema: { type: 'object', properties: { baseline: pathProp, candidate: pathProp, tolerance: { type: 'number', description: 'Relative change counted as regression, default 0.2' }, gate_chains: { type: 'boolean', description: 'Count a slower multi-hop chain hop as a regression (default false)' } }, required: ['baseline', 'candidate'] },
   },
   {
     name: 'window_stats',
@@ -135,8 +135,8 @@ function call(name: string, a: Args): unknown {
     }
     case 'compare_traces': {
       const tol = a.tolerance === undefined ? undefined : Number(a.tolerance);
-      const c = compareAnalyses(load(a.baseline).analysis, load(a.candidate).analysis, { tolerance: tol });
-      return { verdict: c.verdict, summary: c.summary, regressions: c.regressions, newFindings: c.newFindings, resolvedFindings: c.resolvedFindings, healthScore: c.healthScore };
+      const c = compareAnalyses(load(a.baseline).analysis, load(a.candidate).analysis, { tolerance: tol, gateChains: a.gate_chains === true });
+      return { verdict: c.verdict, summary: c.summary, regressions: c.regressions, newFindings: c.newFindings, resolvedFindings: c.resolvedFindings, chains: c.chains, chainsGated: c.chainsGated, healthScore: c.healthScore };
     }
     case 'trace_report':
       return renderMarkdownReport(load(a.path).analysis);

@@ -26,6 +26,11 @@ Critical Instant regression check FAIL
   ▲ instant-demo/sensor #2 ready latency p99: 180.7 µs → 2.80 ms (15.50×)
   ▲ ipc instant-demo/control #3 -> instant-demo/sensor roundTrip p99: 162.6 µs → 403.7 µs (2.48×)
   …20 regressions
+
+Multi-hop message chains (not gated; --gate-chains to gate)
+  io-sock/iousb_poll_tq #34 -> io-usb-otg/usbdi_resmgr -> procnto-smp-instr/proc_pool_thread  (4 → 6 exchanges)
+    hop 1 p99 405.2 µs (4) → 265.1 µs (6): too few exchanges to compare
+    hop 2 p99 85.2 µs (20) → 114.1 µs (30): 1.34× worse (not gated)
 1
 ```
 

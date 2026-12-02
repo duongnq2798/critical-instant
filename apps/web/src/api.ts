@@ -44,7 +44,9 @@ export interface TimelineData {
 }
 export interface SpanInstances { start: number; end: number; groups: { name: string; thread: string; budgetNs: number | null; items: [number, number][] }[]; gaps: [number, number][] }
 export interface MetricDelta { subject: string; metric: string; baseline: number; candidate: number; delta: number; ratio: number | null; unit: 'ns' | '%' | 'count' | 'ratio'; regression: boolean; improvement: boolean }
-export interface Comparison { verdict: 'pass' | 'fail'; regressions: MetricDelta[]; improvements: MetricDelta[]; deltas: MetricDelta[]; newFindings: string[]; resolvedFindings: string[]; healthScore: { baseline: number; candidate: number }; summary: string }
+export interface Comparison { verdict: 'pass' | 'fail'; regressions: MetricDelta[]; improvements: MetricDelta[]; deltas: MetricDelta[]; newFindings: string[]; resolvedFindings: string[]; chains?: ChainDelta[]; chainsGated?: boolean; healthScore: { baseline: number; candidate: number }; summary: string }
+export interface ChainHopDelta { hop: string; baseline: Stats | null; candidate: Stats | null; delta: MetricDelta | null }
+export interface ChainDelta { chain: string; status: 'matched' | 'new' | 'gone'; baselineCount: number; candidateCount: number; hops: ChainHopDelta[] }
 
 export class ApiError extends Error {
   code: string;
