@@ -11,6 +11,7 @@ export interface Finding {
 export interface ThreadMetrics { key: string; label: string; pid: number; tid: number; prio: number | null; idle: boolean; runNs: number; cpuPct: number; readyNs: number; blockedNs: Record<string, number>; switchesIn: number; readyLatency: Stats }
 export interface SpanMetrics { name: string; thread: string; stats: Stats; budgetNs: number | null; violations: number; violationRate: number; periodJitter: Stats | null }
 export interface IpcPair { client: string; server: string; clientLabel: string; serverLabel: string; count: number; errors: number; roundTrip: Stats; queue: Stats }
+export interface IpcChain { path: string[]; labels: string[]; count: number; hops: Stats[]; nestedShare: number | null }
 export interface CpuMetrics { cpu: number; busyPct: number; peakWindowPct: number; peakWindowStart: number; switches: number }
 export interface Analysis {
   meta: { provenance: Provenance; note: string | null; sysname: string | null; cpuCount: number; durationNs: number; eventCount: number; threadCount: number; cyclesPerSec: number | null; silentNs: number };
@@ -19,6 +20,8 @@ export interface Analysis {
   kernelCalls: { call: string; count: number; duration: Stats }[];
   /** Client -> server message-passing pairs from COMM events. Absent in analyses stored by older versions. */
   ipc?: IpcPair[];
+  /** Multi-hop chains (client -> server -> its server ...). Absent in analyses stored by older versions. */
+  ipcChains?: IpcChain[];
   findings: Finding[];
   diagnostics: { level: string; code: string; message: string; line?: number }[];
   assumptions: string[];

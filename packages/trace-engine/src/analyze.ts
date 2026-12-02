@@ -1,7 +1,7 @@
 import { buildModel, gapOverlap, GAP_NS, threadLabel, whoRan } from './model.ts';
 import { fmtNs, stats } from './stats.ts';
 import { observedOverlap } from './query.ts';
-import type { Analysis, AnalyzeOptions, CpuMetrics, Evidence, Finding, IpcPair, MessageExchange, ParsedTrace, SpanMetrics, ThreadMetrics, TraceModel } from './types.ts';
+import type { Analysis, AnalyzeOptions, CpuMetrics, Evidence, Finding, IpcChain, IpcPair, MessageExchange, ParsedTrace, SpanMetrics, ThreadMetrics, TraceModel } from './types.ts';
 
 const BLOCKED_IPC = new Set(['SEND', 'REPLY']);
 
@@ -127,6 +127,53 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
   const msgEnd = (m: MessageExchange) => m.reply ?? model.end;
   const msgObserved = (m: MessageExchange) => msgEnd(m) - m.send - gapOverlap(model, m.send, msgEnd(m));
   const cleanTrip = (m: MessageExchange) => m.reply !== null && !m.lost && msgObserved(m) === m.reply - m.send;
+  /**
+   * What a server thread did during one exchange [a, b] received at rcv (observed time only).
+   * Before the receive it was READY (woken by the send, waiting for a CPU) or busy elsewhere;
+   * after it, it ran the handler, was preempted, blocked on its own messages, deferred the reply, or blocked otherwise.
+   */
+  const serverActivity = (server: string, a: number, rcv: number, b: number) => {
+    const st = { busyNs: 0, runNs: 0, readyNs: 0, ipcNs: 0, receiveNs: 0, otherNs: 0 };
+    for (const iv of model.threads.get(server)?.intervals ?? []) {
+      if (iv.end <= a || iv.start >= b) continue;
+      const pre = observedOverlap(model, iv.start, iv.end, a, rcv);
+      if (iv.state === 'READY') st.readyNs += pre;
+      else st.busyNs += pre;
+      const o = observedOverlap(model, iv.start, iv.end, rcv, b);
+      if (iv.state === 'RUNNING') st.runNs += o;
+      else if (iv.state === 'READY') st.readyNs += o;
+      else if (BLOCKED_IPC.has(iv.state)) st.ipcNs += o;
+      else if (iv.state === 'RECEIVE') st.receiveNs += o;
+      else st.otherNs += o;
+    }
+    return st;
+  };
+  type Activity = ReturnType<typeof serverActivity>;
+  const activityParts = (st: Activity) =>
+    [
+      `${fmtNs(st.runNs)} running the handler`,
+      st.readyNs > 0 ? `${fmtNs(st.readyNs)} READY (runnable but preempted)` : '',
+      st.ipcNs > 0 ? `${fmtNs(st.ipcNs)} blocked on its own messages` : '',
+      st.receiveNs > 0 ? `${fmtNs(st.receiveNs)} back in MsgReceive() with the reply deferred` : '',
+      st.otherNs > 0 ? `${fmtNs(st.otherNs)} blocked otherwise` : '',
+    ].filter(Boolean);
+  /** One sentence on where the last server of a chain spent the time. */
+  const chainStep = (st: Activity) => {
+    const top = Math.max(st.runNs, st.readyNs, st.ipcNs, st.receiveNs, st.otherNs, st.busyNs);
+    return top === 0
+      ? 'its exchange lies in time the trace did not observe.'
+      : top === st.runNs
+        ? 'it spent the time running its handler, so profile that handler.'
+        : top === st.readyNs
+          ? 'it was runnable but preempted, so look at what held the CPU and at its priority.'
+          : top === st.busyNs
+            ? 'the message waited for it to call MsgReceive(), so it was busy with other clients.'
+            : top === st.receiveNs
+              ? 'it deferred the reply until an event, so the wait belongs to that event.'
+              : top === st.ipcNs
+                ? 'it was blocked on a send whose server the trace did not pair.'
+                : 'it blocked on something other than message passing (a mutex, a device).';
+  };
   const msgByClient = new Map<string, MessageExchange[]>();
   const msgPairs = new Map<string, MessageExchange[]>();
   for (const m of model.messages) {
@@ -150,6 +197,55 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
     }))
     .sort((a, b) => b.roundTrip.total - a.roundTrip.total || b.count - a.count)
     .slice(0, 100);
+
+  // ---- multi-hop chains: a server that sends its own message while serving one. The model links
+  // each nested send to the exchange its sender was serving (exact cases only), so a chain is a
+  // root-to-leaf path through those links: client -> server -> that server's server -> ...
+  const msgIndex = new Map<MessageExchange, number>(model.messages.map((m, i) => [m, i]));
+  const children = new Map<number, number[]>();
+  model.messages.forEach((m, i) => {
+    if (m.parent !== null && m.server) (children.get(m.parent) ?? children.set(m.parent, []).get(m.parent)!).push(i);
+  });
+  const chainAcc = new Map<string, { path: string[]; roots: Set<number>; hops: Set<number>[] }>();
+  const walk = (trail: number[]) => {
+    const kids = children.get(trail[trail.length - 1]);
+    if (kids && trail.length < 16) {
+      for (const k of kids) walk([...trail, k]);
+      return;
+    }
+    if (trail.length < 2) return;
+    const path = [model.messages[trail[0]].client, ...trail.map((i) => model.messages[i].server!)];
+    const key = path.join('>');
+    const c = chainAcc.get(key) ?? chainAcc.set(key, { path, roots: new Set(), hops: trail.map(() => new Set<number>()) }).get(key)!;
+    c.roots.add(trail[0]);
+    trail.forEach((i, h) => c.hops[h].add(i));
+  };
+  for (const i of children.keys()) {
+    const m = model.messages[i];
+    if (m.parent === null && m.server) walk([i]);
+  }
+  const ipcChains: IpcChain[] = [...chainAcc.values()]
+    .map((c) => {
+      // Share of the outer round trip spent waiting on hop 2, over fully observed instances only.
+      let inner = 0;
+      let outer = 0;
+      for (const r of c.roots) {
+        const root = model.messages[r];
+        const nested = (children.get(r) ?? []).map((i) => model.messages[i]).filter((m) => m.server === c.path[2]);
+        if (!cleanTrip(root) || !nested.every(cleanTrip)) continue;
+        outer += root.reply! - root.send;
+        inner += nested.reduce((acc, m) => acc + (m.reply! - m.send), 0);
+      }
+      return {
+        path: c.path,
+        labels: c.path.map(label),
+        count: c.roots.size,
+        hops: c.hops.map((set) => stats([...set].map((i) => model.messages[i]).filter(cleanTrip).map((m) => m.reply! - m.send))),
+        nestedShare: outer > 0 ? inner / outer : null,
+      };
+    })
+    .sort((a, b) => b.count - a.count || b.path.length - a.path.length)
+    .slice(0, 50);
 
   // ---- findings
   const findings: Finding[] = [];
@@ -382,19 +478,7 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
       const queueNs = rcv - a;
       // What the server thread did (observed time only). Before the receive it was either READY
       // (woken by the send, waiting for a CPU) or busy elsewhere; after it, the handler ran until the reply.
-      const st = { busyNs: 0, runNs: 0, readyNs: 0, ipcNs: 0, receiveNs: 0, otherNs: 0 };
-      for (const iv of model.threads.get(server)?.intervals ?? []) {
-        if (iv.end <= a || iv.start >= b) continue;
-        const pre = observedOverlap(model, iv.start, iv.end, a, rcv);
-        if (iv.state === 'READY') st.readyNs += pre;
-        else st.busyNs += pre;
-        const o = observedOverlap(model, iv.start, iv.end, rcv, b);
-        if (iv.state === 'RUNNING') st.runNs += o;
-        else if (iv.state === 'READY') st.readyNs += o;
-        else if (BLOCKED_IPC.has(iv.state)) st.ipcNs += o;
-        else if (iv.state === 'RECEIVE') st.receiveNs += o;
-        else st.otherNs += o;
-      }
+      const st = serverActivity(server, a, rcv, b);
       // The server's longest READY stretch inside the exchange: who held the CPU then.
       const sIvs = (model.threads.get(server)?.intervals ?? [])
         .filter((iv) => iv.state === 'READY' && iv.end > a && iv.start < b)
@@ -402,13 +486,23 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
         .sort((x, y) => y.end - y.start - (x.end - x.start));
       const rw = sIvs[0];
       const inter = rw ? interferenceEvidence(server, rw.start, rw.end, 2) : { ev: [] as Evidence[], top: null };
-      const parts = [
-        `${fmtNs(st.runNs)} running the handler`,
-        st.readyNs > 0 ? `${fmtNs(st.readyNs)} READY (runnable but preempted)` : '',
-        st.ipcNs > 0 ? `${fmtNs(st.ipcNs)} blocked on its own messages` : '',
-        st.receiveNs > 0 ? `${fmtNs(st.receiveNs)} back in MsgReceive() with the reply deferred` : '',
-        st.otherNs > 0 ? `${fmtNs(st.otherNs)} blocked otherwise` : '',
-      ].filter(Boolean);
+      const parts = activityParts(st);
+      // Nested hops: messages the server sent while serving this one (linked exactly in the model),
+      // followed to the end of the chain, taking the nested exchange with the most observed time at each hop.
+      const nested = (children.get(msgIndex.get(shown)!) ?? []).map((i) => model.messages[i]);
+      const chain: MessageExchange[] = [];
+      for (let cur = msgIndex.get(shown)!; chain.length < 15; ) {
+        const kids = children.get(cur);
+        if (!kids) break;
+        cur = kids.reduce((x, y) => (msgObserved(model.messages[y]) > msgObserved(model.messages[x]) ? y : x));
+        chain.push(model.messages[cur]);
+      }
+      const last = chain[chain.length - 1];
+      const lastSt = last ? serverActivity(last.server!, last.send, last.receive!, msgEnd(last)) : null;
+      const chainPath = [tm.key, server, ...chain.map((m) => m.server!)].map(label).join(' → ');
+      const chainText = last
+        ? ` While serving it, the server sent ${nested.length} nested message(s) of its own, ${fmtNs(nested.reduce((acc, m) => acc + msgObserved(m), 0))} observed in all. Longest chain: ${chainPath}; the last server, ${label(last.server!)}, spent ${activityParts(lastSt!).join(', ')}.`
+        : '';
       const dominant = Math.max(st.runNs, st.readyNs, st.ipcNs, st.receiveNs, st.otherNs, st.busyNs);
       const step =
         obs <= 0 || dominant === 0
@@ -420,7 +514,9 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
               : dominant === st.receiveNs
                 ? "The server received the message and went back to MsgReceive() without replying: it deferred the reply until an event (data arriving, a child exiting, a timer). The wait belongs to that event, not to the server's CPU time; this is expected for reads on a pipe or console and for waitpid()."
                 : dominant === st.ipcNs
-                  ? 'The server was itself blocked sending to another server: follow the chain with the ipc-blocking finding for that server.'
+                  ? last
+                    ? `The server was itself blocked sending to another server. The chain ends at ${label(last.server!)}: ${chainStep(lastSt!)}`
+                    : 'The server was itself blocked sending to another server, but that send began before the capture or was not received in it: capture longer to follow the chain.'
                   : dominant === st.otherNs
                     ? 'After receiving, the server blocked on something other than message passing (a mutex, a condition variable, a device): look at what it waited for in that window.'
                     : 'The server spent the time running its handler: profile the handler for this message type.';
@@ -436,10 +532,11 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
         summary:
           `${head} Paired exactly from COMM events: ${list.length} message(s) to ${label(server)}, ${tripStats}. ` +
           `During ${which} (${fmtNs(obs)}${unobserved > 0 ? ` observed of ${fmtNs(b - a)}` : ''}) the server received the message after ${fmtNs(queueNs)}${st.busyNs > st.readyNs && queueNs > 0.25 * (b - a) ? ' (it was busy with other work)' : ''}, then spent ${parts.join(', ')}.` +
-          `${rw && inter.top ? ` While the server was READY, the CPU was held by ${label(inter.top)}.` : ''}${unpaired}`,
-        subjects: [tm.key, server],
+          `${rw && inter.top ? ` While the server was READY, the CPU was held by ${label(inter.top)}.` : ''}${chainText}${unpaired}`,
+        subjects: [tm.key, server, ...chain.map((m) => m.server!).filter((k) => k !== tm.key && k !== server)],
         evidence: [
           { label: `${which} to ${label(server)}`, start: a, end: b, thread: tm.key, value: fmtNs(b - a) },
+          ...chain.map((m) => ({ label: `nested hop ${label(m.client)} → ${label(m.server!)}`, start: m.send, end: msgEnd(m), thread: m.client, value: fmtNs(msgEnd(m) - m.send) })),
           ...(rw ? [{ label: 'server READY (preempted) during that exchange', start: rw.start, end: rw.end, thread: server, seq: rw.seq, value: fmtNs(rw.end - rw.start) }] : []),
           ...inter.ev,
           waitEv,
@@ -449,7 +546,7 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
           ? 'Client and server paired exactly by rcvid from COMM SND_MESSAGE, REC_MESSAGE and REPLY_MESSAGE events; blocked and server state times come from kernel THREAD events (unobserved gap time excluded).'
           : 'The exchanges shown are paired exactly from COMM events, but most of the blocked time began before the capture, so its server is not identified.',
         nextSteps: [step],
-        metrics: { ...base, server, messages: list.length, pairedNs, ...(rt.count ? { roundTripP50: rt.p50, roundTripP99: rt.p99 } : {}), shownExchangeNs: b - a, queueNs, serverRunNs: st.runNs, serverReadyNs: st.readyNs, serverReceiveNs: st.receiveNs },
+        metrics: { ...base, server, messages: list.length, pairedNs, ...(rt.count ? { roundTripP50: rt.p50, roundTripP99: rt.p99 } : {}), shownExchangeNs: b - a, queueNs, serverRunNs: st.runNs, serverReadyNs: st.readyNs, serverReceiveNs: st.receiveNs, ...(last ? { chainDepth: chain.length + 1, chainEnd: last.server!, chainPath } : {}) },
       });
       continue;
     }
@@ -616,6 +713,7 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
       interrupts,
       kernelCalls,
       ipc: ipcPairs,
+      ipcChains,
       findings,
       diagnostics: trace.diagnostics,
       assumptions: model.assumptions,

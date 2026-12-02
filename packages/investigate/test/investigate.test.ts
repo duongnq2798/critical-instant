@@ -43,6 +43,7 @@ test('message_pairs: exact client -> server pairs from COMM events, filterable b
   const real: QueryContext = { name: 'excerpt', ...analyzeTrace(parseTraceText(txt)) };
   const all = JSON.parse(runTool(real, 'message_pairs', {}).content);
   assert.ok(all.pairs.length > 0);
+  assert.ok(Array.isArray(all.chains), 'multi-hop chains are returned with the pairs');
   const ctl = all.pairs.find((p: { clientLabel: string }) => p.clientLabel.startsWith('instant-demo/control'));
   assert.ok(ctl && ctl.serverLabel.startsWith('instant-demo/sensor') && ctl.count > 0 && ctl.roundTrip.p99 > 0);
   const only = JSON.parse(runTool(real, 'message_pairs', { thread: ctl.server }).content);

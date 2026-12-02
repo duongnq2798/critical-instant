@@ -57,6 +57,7 @@ export function buildModel(trace: ParsedTrace): TraceModel {
   const msgByClient = new Map<string, MessageExchange>();
   const msgByRcvid = new Map<string, MessageExchange>();
   const orphanSnd: (MessageExchange | null)[] = new Array(cpuCount).fill(null);
+  const pulseReceives: { key: string; t: number }[] = [];
   const openExchange = (m: MessageExchange, client: string) => {
     // One message in flight per client thread: an earlier one still open lost its end
     // (for example its REPLY_MESSAGE was in a dropped trace buffer).
@@ -132,7 +133,7 @@ export function buildModel(trace: ParsedTrace): TraceModel {
     // message in flight, so replies pair by client; receives pair by rcvid.
     if (e.cls === 'COMM') {
       if (e.ev === 'SND_MESSAGE' && pid !== null && e.args['rcvid']) {
-        const m: MessageExchange = { client: '', server: null, serverPid: pid, rcvid: e.args['rcvid'], send: e.t, receive: null, reply: null, error: false, lost: false };
+        const m: MessageExchange = { client: '', server: null, serverPid: pid, rcvid: e.args['rcvid'], send: e.t, receive: null, reply: null, error: false, lost: false, parent: null };
         msgByRcvid.set(m.rcvid, m);
         const client = running[e.cpu];
         if (client) openExchange(m, client);
@@ -153,6 +154,10 @@ export function buildModel(trace: ParsedTrace): TraceModel {
           msgByClient.delete(key);
           if (msgByRcvid.get(m.rcvid) === m) msgByRcvid.delete(m.rcvid);
         }
+      } else if (e.ev === 'REC_PULSE') {
+        // Logged on the receiving thread's CPU: that thread's next work is the pulse handler.
+        const k = running[e.cpu];
+        if (k) pulseReceives.push({ key: k, t: e.t });
       }
       continue;
     }
@@ -248,7 +253,50 @@ export function buildModel(trace: ParsedTrace): TraceModel {
     if (events[i].t - events[i - 1].t >= GAP_NS) gaps.push({ start: events[i - 1].t, end: events[i].t });
   }
 
+  linkNestedMessages(messages, pulseReceives, end);
+
   return { start, end, duration: end - start, cpuCount, threads, runByCpu, spans, budgets, interrupts, kernelCalls, messages, gaps, assumptions };
+}
+
+/**
+ * Link each message to the one its client was serving when it sent it (a nested hop: client ->
+ * server -> its server). A thread runs one handler at a time, and it can only receive again by
+ * calling MsgReceive(), which ends the previous handler (a deferred reply stays open, but the thread
+ * has moved on). So the message a thread is serving at a send is its most recent receive before
+ * the send, if that receive was a message (not a pulse) and the message was not yet replied.
+ */
+function linkNestedMessages(messages: MessageExchange[], pulseReceives: { key: string; t: number }[], traceEnd: number): void {
+  // When an exchange stopped holding its server: the reply, or for a lost end the client's next send
+  // (a client has one message in flight, so the old one was over by then), or the end of the trace.
+  const nextSend = new Map<MessageExchange, number>();
+  const lastByClient = new Map<string, MessageExchange>();
+  for (const m of messages) {
+    const prev = lastByClient.get(m.client);
+    if (prev) nextSend.set(prev, m.send);
+    lastByClient.set(m.client, m);
+  }
+  const held = (m: MessageExchange) => m.reply ?? (m.lost ? nextSend.get(m) ?? traceEnd : traceEnd);
+  // Receives per thread, in time order: a message index, or -1 for a pulse.
+  const receives = new Map<string, { t: number; msg: number }[]>();
+  const push = (key: string, t: number, msg: number) => (receives.get(key) ?? receives.set(key, []).get(key)!).push({ t, msg });
+  messages.forEach((m, i) => {
+    if (m.server && m.receive !== null) push(m.server, m.receive, i);
+  });
+  for (const p of pulseReceives) push(p.key, p.t, -1);
+  for (const list of receives.values()) list.sort((a, b) => a.t - b.t);
+  for (const n of messages) {
+    const list = receives.get(n.client);
+    if (!list) continue;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].t <= n.send) lo = mid + 1;
+      else hi = mid;
+    }
+    const last = list[lo - 1];
+    if (last && last.msg >= 0 && held(messages[last.msg]) > n.send) n.parent = last.msg;
+  }
 }
 
 /** Threads (non-idle) that ran on any CPU during [a, b], with overlap time. */

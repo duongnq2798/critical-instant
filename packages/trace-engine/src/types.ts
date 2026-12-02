@@ -129,6 +129,13 @@ export interface MessageExchange {
   error: boolean;
   /** The trace lost this exchange's end: the client sent again before a reply was seen. */
   lost: boolean;
+  /**
+   * Index in `messages` of the exchange the client was serving when it sent this one (a nested hop,
+   * client -> server -> its server): the client's most recent receive before the send was that
+   * message, and it was not yet replied. Null when the client was serving no message (its last
+   * receive was a pulse, or the message was already replied, or it received nothing in the trace).
+   */
+  parent: number | null;
 }
 
 export interface TraceModel {
@@ -230,6 +237,22 @@ export interface IpcPair {
   queue: Stats;
 }
 
+/** A multi-hop message chain: a server sent its own message while serving one (A -> B -> C ...). */
+export interface IpcChain {
+  /** Threads along the chain (pid:tid), the outermost client first. */
+  path: string[];
+  labels: string[];
+  /** Outermost exchanges that contained the whole chain. */
+  count: number;
+  /** Per hop (path[i] -> path[i+1]): fully observed round trips of the exchanges on this chain. */
+  hops: Stats[];
+  /**
+   * Share of the outermost round trip spent waiting on the second hop, over the instances whose
+   * outer and nested exchanges were all fully observed. Null when there is none.
+   */
+  nestedShare: number | null;
+}
+
 export interface CpuMetrics {
   cpu: number;
   busyPct: number;
@@ -258,6 +281,8 @@ export interface Analysis {
   kernelCalls: { call: string; count: number; duration: Stats }[];
   /** Client -> server message-passing pairs from COMM events, busiest first. Absent in older analyses. */
   ipc: IpcPair[];
+  /** Multi-hop chains followed from nested sends, most frequent first. Absent in older analyses. */
+  ipcChains?: IpcChain[];
   findings: Finding[];
   diagnostics: Diagnostic[];
   assumptions: string[];

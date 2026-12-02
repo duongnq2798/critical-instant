@@ -47,7 +47,7 @@ test('COMM events pair client and server threads exactly (rcvid, send/receive/re
   assert.equal(model.messages.length, 2);
   assert.deepEqual(
     { ...model.messages[0] },
-    { client: '10:1', server: '20:1', serverPid: 20, rcvid: '0x00000005', send: 1_000, receive: 1_200, reply: 2_000_000, error: false, lost: false },
+    { client: '10:1', server: '20:1', serverPid: 20, rcvid: '0x00000005', send: 1_000, receive: 1_200, reply: 2_000_000, error: false, lost: false, parent: null },
   );
   const open = model.messages[1];
   assert.equal(open.client, '10:1');

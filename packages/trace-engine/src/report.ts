@@ -51,6 +51,22 @@ export function renderMarkdownReport(a: Analysis, title = 'Critical Instant trac
     L.push('');
   }
 
+  if (a.ipcChains?.length) {
+    L.push(
+      '## Multi-hop message chains',
+      '',
+      'A server that sends its own message while serving one makes a nested hop. Each hop is linked to the message its sender received last and had not yet replied.',
+      '',
+      '| Chain | n | Round trip p99 per hop | Outer round trip spent in hop 2 |',
+      '|---|---|---|---|',
+    );
+    for (const c of a.ipcChains.slice(0, 10)) {
+      const hops = c.hops.map((h) => (h.count ? fmtNs(h.p99) : 'not observed')).join(' → ');
+      L.push(`| ${c.labels.join(' → ')} | ${c.count} | ${hops} | ${c.nestedShare === null ? 'not observed' : `${(c.nestedShare * 100).toFixed(0)} %`} |`);
+    }
+    L.push('');
+  }
+
   L.push('## CPUs', '', '| CPU | Busy | Peak window | Switches |', '|---|---|---|---|');
   for (const c of a.cpus) L.push(`| ${c.cpu} | ${c.busyPct.toFixed(1)}% | ${c.peakWindowPct.toFixed(1)}% | ${c.switches} |`);
   L.push('');

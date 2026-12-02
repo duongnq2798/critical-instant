@@ -7,6 +7,12 @@ import { FindingCard } from '../components/FindingCard.tsx';
 
 /** "instant-demo/control [794651:3]" -> "instant-demo/control"; the full label stays in the row's tooltip. */
 const shortLabel = (l: string) => l.replace(/\s*\[\d+:\d+\]$/, '');
+/** A chain's thread names; pool threads share a name, so add each thread id when another chain would read the same. */
+const chainName = (labels: string[], all: { labels: string[] }[]) => {
+  const short = labels.map(shortLabel).join(' → ');
+  const twin = all.filter((c) => c.labels.map(shortLabel).join(' → ') === short).length > 1;
+  return twin ? labels.map((l) => l.replace(/\s*\[\d+:(\d+)\]$/, ' #$1')).join(' → ') : short;
+};
 
 function healthTone(h: number) {
   return h >= 85 ? 'var(--ok)' : h >= 60 ? 'var(--warn)' : 'var(--crit)';
@@ -147,6 +153,23 @@ export function Overview({ id }: { id: string }) {
                       </div>
                     </li>
                   ))}
+                  {(a.ipcChains ?? []).length > 0 && (
+                    <li style={{ padding: '9px 0 2px', borderTop: '1px solid var(--line)' }}>
+                      <div className="muted" style={{ fontSize: 11, marginBottom: 4, letterSpacing: '0.02em' }}>Multi-hop chains · a server calling its own server</div>
+                      {(a.ipcChains ?? []).slice(0, 3).map((c) => (
+                        <div
+                          key={c.path.join('>')}
+                          title={`${c.labels.join(' → ')}\nround trip p99 per hop: ${c.hops.map((h) => (h.count ? fmtNs(h.p99) : 'not observed')).join(' → ')}`}
+                          style={{ padding: '4px 0', fontSize: 12, overflowWrap: 'anywhere' }}
+                        >
+                          <div className="ledger">{chainName(c.labels, a.ipcChains ?? [])}</div>
+                          <div className="ledger muted" style={{ marginTop: 2 }}>
+                            {fmtInt(c.count)}× · {c.nestedShare === null ? 'not fully observed' : <>hop 2 = <span className="ink2">{Math.round(c.nestedShare * 100)}%</span> of round trip</>}
+                          </div>
+                        </div>
+                      ))}
+                    </li>
+                  )}
                 </ul>
               ) : a.ipc === undefined ? (
                 <p className="muted" style={{ fontSize: 13, margin: 0 }}>This analysis was saved by an older version, before message pairing. Add the trace again to pair each client with its server.</p>

@@ -12,7 +12,7 @@ export const TOOL_DEFS = [
   { name: 'span_instances', description: 'Instances of a probe span, worst-first or in time order, with duration, whether over budget, and unobserved ns inside it.', input_schema: o({ name: s, order: { type: 'string', enum: ['worst', 'first'] }, limit: n }, ['name', 'order', 'limit']) },
   { name: 'window_stats', description: 'For [from_ns, to_ns]: ns per thread RUNNING / READY / SEND+REPLY / other, per-CPU busy ns with top threads, and unobserved ns.', input_schema: o({ from_ns: n, to_ns: n }, ['from_ns', 'to_ns']) },
   { name: 'thread_states', description: 'State intervals (state, start, end, cpu) of one thread inside [from_ns, to_ns], max 200.', input_schema: o({ thread: s, from_ns: n, to_ns: n }, ['thread', 'from_ns', 'to_ns']) },
-  { name: 'message_pairs', description: 'Message-passing pairs paired exactly from COMM events (client pid:tid -> receiving server pid:tid): count, round trip and send-to-receive stats (ns), MsgError count. Busiest first, max 15. Optional thread keeps pairs where it is client or server.', input_schema: o({ thread: s }, []) },
+  { name: 'message_pairs', description: 'Message-passing pairs paired exactly from COMM events (client pid:tid -> receiving server pid:tid): count, round trip and send-to-receive stats (ns), MsgError count. Busiest first, max 15. Also chains: multi-hop paths (client -> server -> that server\'s server ...) where a server sent while serving a message, with per-hop round-trip stats and nestedShare (share of the outer round trip spent in hop 2); max 10. Optional thread keeps pairs and chains that include it.', input_schema: o({ thread: s }, []) },
   { name: 'thread_metrics', description: 'Whole-trace metrics for one thread: CPU %, READY latency stats (ns), blocked ns by state.', input_schema: o({ thread: s }, ['thread']) },
   {
     name: 'submit_report',
@@ -65,12 +65,14 @@ export function runTool(ctx: QueryContext, name: string, input: Record<string, u
         const pairs = ctx.analysis.ipc;
         if (!ctx.model.messages.length) return { ok: true, content: JSON.stringify({ pairs: [], note: 'No COMM class events in this trace, so message passing cannot be paired.' }) };
         let list = pairs;
+        let chains = ctx.analysis.ipcChains ?? [];
         if (input.thread !== undefined && input.thread !== '') {
           const key = resolveThread(ctx.model, String(input.thread));
           if (!key) throw new QueryError(`unknown or ambiguous thread "${String(input.thread)}"`);
           list = pairs.filter((p) => p.client === key || p.server === key);
+          chains = chains.filter((c) => c.path.includes(key));
         }
-        return { ok: true, content: JSON.stringify({ pairs: list.slice(0, 15) }) };
+        return { ok: true, content: JSON.stringify({ pairs: list.slice(0, 15), chains: chains.slice(0, 10) }) };
       }
       default:
         throw new QueryError(`unknown tool ${name}`);
