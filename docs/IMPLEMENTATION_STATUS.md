@@ -1,31 +1,52 @@
 # Implementation status
 
-_Last updated: 2026-11-30_
+_Last updated: 2026-12-03_
 
 Definition of done: works · tested · handles errors · documented · integrated · demonstrable.
 
+## On the QNX 8.0 target
+
+| Component | State | Evidence |
+|---|---|---|
+| `instant_probe.h` (probe macros over `TraceEvent()` user events) | ✅ built with qcc (SDP 8.0, x86_64 + aarch64le, 0 warnings under `-Wall -Wextra`); probes seen in real traces | [build](evidence/QNX_BUILD.md) · [capture](evidence/QNX_CAPTURE.md) |
+| `instant-demo` (1 kHz control loop + `MsgSend` sensor server + optional prio-55 load) | ✅ built with qcc; ran on QNX 8.0 in VirtualBox | [capture](evidence/QNX_CAPTURE.md) |
+| `instant-capture.sh` | ✅ run on the target to record both committed captures | [capture](evidence/QNX_CAPTURE.md) |
+| `instant-rm` resource manager (`/dev/instant`, `iofunc`/`dispatch`) | ✅ built with qcc; ran on QNX 8.0; counts match the demo exactly | [evidence](evidence/QNX_DEV_INSTANT.md) |
+| Real QNX trace fixtures | ✅ `examples/traces/qnx80-vbox-{baseline,regression,live-rm}.txt.gz` + an excerpt pinned by a parser test | [capture](evidence/QNX_CAPTURE.md) (commands, sha256) |
+| Run on real hardware (Raspberry Pi, or a VM with dedicated cores) | ❌ not done | All captures come from QNX 8.0 in VirtualBox; absolute timings partly measure the hypervisor |
+
+## On the host
+
 | Feature | Works | Tested | Errors handled | Documented | Notes |
 |---|---|---|---|---|---|
-| traceprinter parser | ✅ | ✅ doc example, wrap, malformed, empty | ✅ diagnostics | ✅ | real-capture fixtures still missing |
-| Thread-state model, spans, IRQ, kernel calls | ✅ | ✅ | ✅ | ✅ | |
-| 8 analysis rules + root-cause attribution | ✅ | ✅ (scenario tests) | ✅ | ✅ | thresholds configurable via CLI flags |
-| Regression comparison | ✅ | ✅ | ✅ | ✅ | |
-| Markdown report | ✅ | ✅ | — | ✅ | |
+| traceprinter parser | ✅ | ✅ doc example, real-capture excerpt, wrap, malformed, empty | ✅ diagnostics | ✅ | |
+| Thread-state model, spans, IRQ, kernel calls, trace gaps | ✅ | ✅ | ✅ | ✅ | silent stretches are counted as unobserved, never blamed on a thread |
+| 9 analysis rules + root-cause attribution | ✅ | ✅ scenario and real-capture tests | ✅ | ✅ | thresholds configurable via CLI flags |
+| Message passing: exact client → server pairing from COMM events | ✅ | ✅ | ✅ | ✅ | |
+| Multi-hop message chains (incl. QNX system processes) | ✅ | ✅ | ✅ | ✅ | gated in `compare` only with `--gate-chains` |
+| Regression comparison (`instant compare`, exit 1 on regression) | ✅ | ✅ | ✅ | ✅ | real captures: FAIL, 20 regressions; runs in CI |
+| Critical instant scene + orrery view | ✅ | ✅ engine and geometry tests | ✅ empty and fallback picks | ✅ | pick rule printed on screen |
+| Markdown report, PNG evidence card | ✅ | ✅ | — | ✅ | provenance printed on both |
+| AI investigator with claim verification | ✅ | ✅ | ✅ one correction round | ✅ | [eval](evidence/INVESTIGATE_EVAL.md): 8/8 simulator causes, 78 claims verified, 0 contradicted; real capture 13/13 verified, named 1 of the 2 injected changes |
+| `instant live` (reads `/dev/instant`) | ✅ | ✅ | ✅ | ✅ | `--fail-on-miss` gate |
 | Scheduler simulator (synthetic data) | ✅ | ✅ deterministic | — | ✅ | always labelled synthetic |
-| CLI | ✅ | manual | ✅ validation, binary .kev detection | ✅ | |
-| HTTP API | ✅ | ✅ 3 tests incl. auth, upload validation | ✅ consistent error JSON | ✅ | no OpenAPI file yet |
-| MCP server | ✅ | ✅ handshake, tools, sandbox | ✅ | ✅ | |
-| Web workspace | ✅ | manual (browser) | ✅ loading/empty/error | ✅ | no e2e tests yet |
-| Public read-only demo mode (403 on writes, rate limit, CSP) | ✅ | ✅ | ✅ | ✅ docs/guides/DEPLOY.md | |
-| Deploy: Dockerfile, Caddy, systemd, install.sh | written | ❌ Docker not available on dev machine | `set -euo pipefail` | ✅ | verify on the VPS |
+| CLI | ✅ | ✅ | ✅ validation, binary .kev detection | ✅ | |
+| HTTP API | ✅ | ✅ incl. auth, upload validation | ✅ consistent error JSON | ✅ | no OpenAPI file |
+| MCP server (read-only, incl. `verify_claims`) | ✅ | ✅ handshake, tools, sandbox | ✅ | ✅ | |
 | Claude Code skill | ✅ | — | — | ✅ | |
-| `instant_probe.h` | written | ✅ compiled with qcc (SDP 8.0, x86_64 + aarch64le, 0 warnings) | — | ✅ | [build](evidence/QNX_BUILD.md) · probes seen in real traces ([capture](evidence/QNX_CAPTURE.md)) |
-| `instant-demo` | written | ✅ compiled with qcc (SDP 8.0, x86_64 + aarch64le, 0 warnings) | ✅ errno checks | ✅ | [build](evidence/QNX_BUILD.md) · ran on QNX 8.0 in VirtualBox, [real traces](evidence/QNX_CAPTURE.md) |
-| `instant-capture.sh` | written | ❌ not run | `set -eu` | ✅ | **needs a QNX target** |
-| Real QNX trace fixtures | ❌ | — | — | — | top priority |
-| Demo video | ❌ | | | | |
-| Codelab | seed in docs/guides/CAPTURE.md | | | | |
+| Web workspace | ✅ | ✅ unit tests; screenshot matrix (390/768/1440 px, reduced motion) run by hand | ✅ loading / empty / error | ✅ | no e2e tests in CI |
+| Public demo | ✅ | — | ✅ | ✅ | GitHub Pages (engine in the browser) + a read-only VPS instance |
+| Deploy files: Dockerfile, Caddy, systemd, install.sh | written | ❌ not used | `set -euo pipefail` | ✅ docs/guides/DEPLOY.md | the VPS demo runs the API directly |
+
+## Submission
+
+| Item | State |
+|---|---|
+| Demo video (< 3 min, public) | ✅ 2:38, https://youtu.be/9hbdLSTIGXU |
+| Codelab | ✅ [docs/guides/CODELAB.md](guides/CODELAB.md) |
+| Build and run instructions (SDP 8.0, target, toolchain) | ✅ README + [docs/guides/CAPTURE.md](guides/CAPTURE.md) |
+| Licence | ✅ Apache-2.0 |
 
 ## Test results
 
-`pnpm test` → 14 tests, 14 pass (trace engine 9, API 4, MCP 1). `pnpm typecheck` clean. Web: `tsc` clean, `vite build` 193 kB JS (62 kB gzip).
+`pnpm test` → 116 tests, 116 pass (trace engine 70, investigator 13, API 9, CLI 3, MCP 2, web 19). CI also runs `pnpm typecheck`, the colour-contrast gate and a 90 kB first-load JS gate (currently 83.3 kB gzip).
