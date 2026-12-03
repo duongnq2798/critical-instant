@@ -46,9 +46,8 @@ export interface Band {
   r: number;
 }
 
-const MIN_GAP = 34;
 
-export function layout(scene: InstantScene): { bodies: Body[]; bands: Band[] } {
+export function layout(scene: InstantScene): { bodies: Body[]; bands: Band[]; labelAngle: number } {
   const ts = scene.threads;
   const kernel = ts.filter((t) => t.kernel && !t.idle);
   const idle = ts.filter((t) => t.idle);
@@ -70,41 +69,39 @@ export function layout(scene: InstantScene): { bodies: Body[]; bands: Band[] } {
     bands.push({ id: 'idle', label: 'IDLE', r: RAD.idle });
     members.set('idle', idle);
   }
-  const bodies: Body[] = [];
-  for (const band of bands) {
-    const list = [...members.get(band.id)!].sort((p, q) => hash(p.key) - hash(q.key));
-    const offset = hash(band.id) % 360;
-    list.forEach((t, i) =>
-      bodies.push({
-        key: t.key,
-        name: shortName(t.label),
-        prio: t.prio,
-        idle: t.idle,
-        kernel: t.kernel,
-        inBaseline: t.inBaseline,
-        r: band.r,
-        a: (offset + (i * 360) / list.length) % 360,
-        victim: t.key === scene.span.victim,
-      }),
-    );
-  }
-  // Bodies on neighbouring bands that sit too close: turn the whole outer band until they clear (layout only).
-  const sep = (p: Body, q: Body) => {
-    const [x1, y1] = pol(p.r, p.a);
-    const [x2, y2] = pol(q.r, q.a);
-    return Math.hypot(x1 - x2, y1 - y2);
+  // Angles are layout only. Every body outside the kernel ring gets its own sector of the circle (so labels on
+  // different rings never meet), the victim sits at 9 o'clock, and the rest follow a stable hash of their key.
+  // The kernel ring is spread the same way on its own, half a sector off.
+  const bandOf = new Map<string, Band>();
+  for (const b of bands) for (const t of members.get(b.id)!) bandOf.set(t.key, b);
+  const byHash = (p: InstantThread, q: InstantThread) => hash(p.key) - hash(q.key) || p.key.localeCompare(q.key);
+  const outer = [...app, ...idle].sort(byHash);
+  const vi = outer.findIndex((t) => t.key === scene.span.victim);
+  if (vi > 0) outer.unshift(...outer.splice(vi, 1));
+  const inner = [...kernel].sort(byHash);
+  const names = new Map<string, number>();
+  for (const t of ts) names.set(shortName(t.label), (names.get(shortName(t.label)) ?? 0) + 1);
+  const nameOf = (t: InstantThread) => {
+    const n = shortName(t.label);
+    return (names.get(n) ?? 0) > 1 ? `${n} ${t.key.split(':')[1]}` : n;
   };
-  for (let pass = 0; pass < 80; pass++) {
-    let moved = false;
-    for (const p of bodies)
-      for (const q of bodies) {
-        if (p === q || p.r >= q.r || sep(p, q) >= MIN_GAP) continue;
-        for (const o of bodies) if (o.r === q.r) o.a = (o.a + 4) % 360;
-        moved = true;
-      }
-    if (!moved) break;
-  }
-  return { bodies, bands };
+  const place = (list: InstantThread[], start: number) =>
+    list.map((t, i): Body => ({
+      key: t.key,
+      name: nameOf(t),
+      prio: t.prio,
+      idle: t.idle,
+      kernel: t.kernel,
+      inBaseline: t.inBaseline,
+      r: bandOf.get(t.key)!.r,
+      a: (start + (i * 360) / list.length) % 360,
+      victim: t.key === scene.span.victim,
+    }));
+  const bodies = [...place(inner, 270 + 180 / Math.max(1, inner.length)), ...place(outer, 270)];
+  // Ring labels go in the middle of the outer sector nearest 6 o'clock.
+  const sector = 360 / Math.max(1, outer.length);
+  const labelAngle = 270 + sector / 2 + Math.round((180 - 270 - sector / 2) / sector) * sector;
+  return { bodies, bands, labelAngle: ((labelAngle % 360) + 360) % 360 };
 }
 
 /** The interval of thread t that contains time x, or null. */

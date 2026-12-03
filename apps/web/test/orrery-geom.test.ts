@@ -77,3 +77,22 @@ test('crank keys: 10 µs arrows, 100 µs pages, Home/End to release and completi
   assert.equal(crankStep(scene, scene.windowNs[1], 'ArrowRight'), scene.windowNs[1]);
   assert.equal(crankStep(scene, 0, 'a'), null);
 });
+
+test('the victim sits at 9 o\'clock, outer bodies never share a sector, and repeated names get their thread id', () => {
+  const { bodies } = layout(scene);
+  assert.equal(bodies.find((b) => b.victim)!.a, 270);
+  const outer = bodies.filter((b) => !b.kernel || b.idle).map((b) => b.a).sort((p, q) => p - q);
+  for (let i = 0; i < outer.length; i++) {
+    const gap = ((outer[(i + 1) % outer.length] - outer[i]) + 360) % 360 || 360;
+    assert.ok(gap >= 360 / outer.length - 1e-9, `gap ${gap}`);
+  }
+  const names = bodies.map((b) => b.name);
+  assert.equal(new Set(names).size, names.length, names.join(', '));
+  assert.ok(names.includes('tracelogger 1') && names.includes('tracelogger 3'), names.join(', '));
+});
+
+test('ring labels sit in an empty sector near 6 o\'clock', () => {
+  const { bodies, labelAngle } = layout(scene);
+  assert.ok(Math.abs(labelAngle - 180) <= 360 / bodies.length, `${labelAngle}`);
+  for (const b of bodies.filter((q) => !q.kernel || q.idle)) assert.ok(Math.abs(((b.a - labelAngle + 540) % 360) - 180) >= 15, `${b.key} at ${b.a}`);
+});

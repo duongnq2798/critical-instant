@@ -16,7 +16,8 @@ export function App() {
   const [traces, reload] = useAsync(() => api.traces(), []);
   const [health] = useAsync(() => api.health(), []);
   const readOnly = health.status === 'ready' && health.data.readOnly;
-  const inBrowser = health.status === 'ready' && health.data.mode === 'browser';
+  // The in-browser build knows its mode before the health call returns, so the sidebar footer never reflows.
+  const inBrowser = import.meta.env.VITE_STATIC === '1' || (health.status === 'ready' && health.data.mode === 'browser');
   const list: TraceSummary[] = traces.status === 'ready' ? traces.data : [];
   const [section, id, sub] = route.path;
   const traceId = section === 't' ? id : list[0]?.id;
@@ -64,6 +65,8 @@ export function App() {
           {traceId && link(`t/${tid}/timeline`, 'Timeline', view === 'timeline', 'T')}
           {traceId && link(`t/${tid}/threads`, 'Threads', view === 'threads', 'H')}
           {traceId && link(`t/${tid}/investigate`, 'Investigate', view === 'investigate', 'I')}
+          {/* While the trace list loads, hold the trace links' space so the rest of the nav does not jump. */}
+          {!traceId && traces.status === 'loading' && [0, 1, 2, 3].map((i) => <a key={i} className="nav-ph" aria-hidden="true" tabIndex={-1}>&nbsp;</a>)}
           <div className="nav-label">Workflow</div>
           {link('compare', 'Regression gate', view === 'compare', 'C')}
           {link('traces', 'Trace library', view === 'traces')}

@@ -452,3 +452,20 @@ td.num, th.num { text-align: right; font-family: var(--font-ledger); font-varian
 .orr-ledger li.is-idle .orr-bar i { background: var(--line-strong); }
 .orr-note { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); margin-top: 4px; }
 .orr-foot { font-size: 13px; color: var(--muted); margin-top: 12px; line-height: 1.5; }
+.eyebrow { font: 400 12px var(--font-ledger); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
+.serif-i { font: italic 400 1.18em/0 var(--font-display); color: var(--ink); } /* line-height 0: the late serif font cannot move the line */
+.hero-orr { max-width: none; display: grid; grid-template-columns: minmax(300px, 500px) minmax(0, 1fr); grid-template-areas: "copy orrery" "ledger orrery"; column-gap: 48px; align-items: start; }
+.hero-copy { grid-area: copy; }
+.hero-ledger { grid-area: ledger; margin-top: 28px; }
+.hero-orrery { grid-area: orrery; min-width: 0; }
+@media (max-width: 960px) {
+  .hero-orr { grid-template-columns: minmax(0, 1fr); grid-template-areas: "copy" "orrery" "ledger"; }
+  .hero-orrery { margin-top: 24px; }
+}
+/* Phones: the dial shrinks to under half its drawn size, so the small engraved captions would fall below 6 px.
+   They are dropped; the readout under the dial and the ledger carry the same facts in full-size text. */
+@media (max-width: 600px) {
+  .orr .orr-mono-s, .orr .orr-ring-l, .orr .orr-mark-budget text, .orr .orr-mark-done text, .orr .orr-name.is-small { display: none; }
+  .orr .orr-name { font-size: 28px; }
+}
+.nav a.nav-ph { visibility: hidden; }

@@ -132,15 +132,15 @@ function Arm({ cpu, r, a, empty }: { cpu: number; r: number; a: number; empty: b
   const d = ((a - turn.current + 540) % 360) - 180;
   turn.current += d;
   const reach = Math.max(24, r - (empty ? 0 : 16));
-  const [tx, ty] = pol(Math.max(52, r * 0.55), a);
+  const [tx, ty] = pol(52, a + 18);
   return (
     <g className={empty ? 'orr-arm is-empty' : 'orr-arm'}>
       <g className="orr-arm-rot" style={{ transform: `rotate(${turn.current}deg)` }}>
         <line x1={C} y1={C - 20} x2={C} y2={C - reach} />
         {!empty && <circle cx={C} cy={C - r} r={15} className="orr-lens" />}
       </g>
-      <text x={tx} y={ty - 8} textAnchor="middle" className="orr-mono-s orr-arm-tag">
-        {empty ? `CPU ${cpu} · no thread recorded` : `CPU ${cpu}`}
+      <text x={tx} y={ty + 4} textAnchor="middle" className="orr-mono-s orr-arm-tag">
+        {empty ? `CPU ${cpu} · none` : `CPU ${cpu}`}
       </text>
     </g>
   );
@@ -172,7 +172,7 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
       )}
       {timed && <line x1={hx0} y1={hy0} x2={hx1} y2={hy1} className="orr-hand" />}
       {lay.bands.map((b) => {
-        const [lx, ly] = pol(b.r, 180);
+        const [lx, ly] = pol(b.r, lay.labelAngle);
         return (
           <g key={b.id} aria-hidden="true">
             <circle cx={C} cy={C} r={b.r} className={b.id === 'idle' ? 'orr-orbit is-idle' : 'orr-orbit'} />
@@ -203,25 +203,32 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
         const t = scene.threads.find((q) => q.key === b.key)!;
         const st = timed ? stateAt(t, x)?.[2] : undefined;
         const [px, py] = pol(b.r, b.a);
-        const [lx, ly] = pol(b.r + (b.r < 120 ? 26 : 30), b.a);
-        const sin = Math.sin((b.a * Math.PI) / 180);
-        const anchor = sin > 0.3 ? 'start' : sin < -0.3 ? 'end' : 'middle';
+        // Labels go outward, except on the outermost rings, where they turn inward so they never cross the limb.
+        const inward = b.r >= 230;
+        const [lx, ly] = pol(inward ? b.r - 22 : b.r + (b.r < 120 ? 26 : 30), b.a);
+        const sin = Math.sin((b.a * Math.PI) / 180) * (inward ? -1 : 1);
+        const cos = Math.cos((b.a * Math.PI) / 180) * (inward ? -1 : 1);
+        const anchor = b.victim ? 'middle' : sin > 0.3 ? 'start' : sin < -0.3 ? 'end' : 'middle';
+        // Captions stack away from the body: above the name at the top of the dial, below it elsewhere.
+        const up = !b.victim && cos > 0.5;
+        const [nx, ny] = b.victim ? [px, py - 26] : [lx, up ? ly : ly + 5];
+        const capY = b.victim ? py + 36 : up ? ly - 16 : ly + 19;
         const isNew = b.inBaseline === false;
         return (
           <g key={b.key} className={`orr-body${st === 'RUNNING' ? ' is-run' : ''}${st === 'READY' ? ' is-ready' : ''}${b.victim ? ' is-victim' : ''}${isNew ? ' is-new' : ''}`}>
             {st === 'READY' && <circle cx={px} cy={py} r={b.victim ? 17 : 12} className={b.victim ? 'orr-halo orr-pulse' : 'orr-halo'} />}
             {isNew ? <path d={star(px, py, 11)} className="orr-star" /> : <circle cx={px} cy={py} r={b.victim ? 9 : b.idle ? 4.5 : 6.5} className="orr-dot-body" />}
             {b.victim && <circle cx={px} cy={py} r={13} className="orr-victim-ring" />}
-            <text x={lx} y={ly + 5} textAnchor={anchor} className={b.r < 120 ? 'orr-name is-small' : 'orr-name'}>
+            <text x={nx} y={ny} textAnchor={anchor} className={b.r < 120 ? 'orr-name is-small' : 'orr-name'}>
               {b.name}
             </text>
             {isNew && (
-              <text x={lx} y={ly + 19} textAnchor={anchor} className="orr-mono-s is-crit">
+              <text x={b.victim ? px : lx} y={capY} textAnchor={anchor} className="orr-mono-s is-crit">
                 NEW IN THIS BUILD
               </text>
             )}
             {b.victim && (
-              <text x={lx} y={ly + 19} textAnchor={anchor} className="orr-mono-s">
+              <text x={b.victim ? px : lx} y={capY} textAnchor={anchor} className="orr-mono-s">
                 {missed ? 'MISSED ITS DEADLINE' : 'WAITED FOR A CPU'}
               </text>
             )}
