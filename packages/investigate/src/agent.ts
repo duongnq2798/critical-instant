@@ -1,6 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaTool } from '@anthropic-ai/sdk/helpers/beta/json-schema';
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { QueryContext } from '../../trace-engine/src/index.ts';
 import { TOOL_DEFS, runTool } from './tools.ts';
 import { SubmitGate } from './gate.ts';
@@ -18,12 +20,29 @@ Facts you can rely on:
 Method: start with overview. Its missContention lists, across all fully observed misses, which threads ran while the span's thread was READY; a regression can have more than one cause, so account for every contender at or above the victim's priority with a large share or many misses, especially threads that are not in the baseline (inBaseline false). Then look at the worst observed budget misses, measure the windows around them with window_stats and thread_states, and compare with the baseline if one is given. When a thread waits in SEND or REPLY, message_pairs names its exact server, and its chains show when that server was itself waiting on another server. Prefer a few precise measurements over many broad ones.
 Reporting: call submit_report once. Every factual statement must be a claim with an assertion the engine will recompute; copy numbers from tool results, do not round them by more than 1 %. The summary and cause statement are shown as not checked, so put no numbers in them: every number belongs in a claim. Put judgement and hypotheses in interpretation. If the evidence does not support a cause, use category "none" or "other" and say why. Name every culprit thread by pid:tid in cause.threads; when there are several causes, pick the category of the largest and describe the others in claims and interpretation. A miss_contention claim checks a contender's ranNs and misses across all misses.`;
 
+/**
+ * INSTANT_DEBUG_DIR=<dir>: saves each request body and response body as JSON files, to diagnose API errors.
+ * Headers (and so the API key) are never written.
+ */
+function debugFetch(dir: string): typeof fetch {
+  mkdirSync(dir, { recursive: true });
+  let n = 0;
+  return async (input, init) => {
+    const i = ++n;
+    if (typeof init?.body === 'string') writeFileSync(join(dir, `${i}-request.json`), init.body);
+    const res = await fetch(input, init);
+    writeFileSync(join(dir, `${i}-response-${res.status}.json`), await res.clone().text());
+    return res;
+  };
+}
+
 export interface InvestigateOptions { ctx: QueryContext; question?: string; maxToolCalls?: number; client?: Anthropic; onStep?: (s: Step) => void }
 
 export async function investigate(opts: InvestigateOptions): Promise<InvestigationRun> {
   const { ctx } = opts;
   const max = opts.maxToolCalls ?? 20;
-  const client = opts.client ?? new Anthropic();
+  const debugDir = process.env.INSTANT_DEBUG_DIR;
+  const client = opts.client ?? new Anthropic(debugDir ? { fetch: debugFetch(debugDir) } : {});
   const gate = new SubmitGate(ctx);
   const steps: Step[] = [];
   const startedAt = new Date().toISOString();

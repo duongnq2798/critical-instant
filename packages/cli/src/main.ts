@@ -197,6 +197,9 @@ ${bold('Multi-hop message chains')} ${dim(cmp.chainsGated ? '(gated)' : '(not ga
         });
       } catch (e) {
         if (isCredentialError(e)) fail('No valid Anthropic credentials. Set ANTHROPIC_API_KEY in your shell, then retry.');
+        const api = e as { status?: number; requestID?: string | null; message?: string };
+        if (typeof api.status === 'number') fail(`Anthropic API error${api.requestID ? ` (request id ${api.requestID})` : ''}: ${api.message}
+Set INSTANT_DEBUG_DIR=<dir> to save the request and response bodies (never the headers).`);
         throw e;
       }
       // Save the paid run before anything else can fail.
