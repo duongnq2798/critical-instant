@@ -494,3 +494,13 @@ td.num, th.num { text-align: right; font-family: var(--font-ledger); font-varian
 .evidence-acts { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .orr-halo-text { paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
 .orr-name, .orr-ring-l { paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
+/* Regression gate: two skies */
+.skies { margin: 4px 0 24px; }
+.skies h2 { font: 400 28px var(--font-display); margin: 0; }
+.skies-lead { font-size: 13px; margin: 4px 0 10px; }
+.skies-row { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.skies figure { margin: 0; min-width: 0; }
+.skies figcaption { font: 400 13px var(--font-ledger); color: var(--muted); text-align: center; margin-top: 4px; }
+.skies figcaption .is-crit { color: var(--crit); }
+@media (max-width: 760px) { .skies-row { grid-template-columns: 1fr; } }
+.skies .orr-stage { max-width: 520px; }

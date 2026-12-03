@@ -1,7 +1,9 @@
 import { api } from '../api.ts';
 import type { ChainDelta, ChainHopDelta, MetricDelta, SpanInstances, Stats, TraceSummary } from '../api.ts';
 import { BudgetStrip, budgetScale } from '../components/BudgetStrip.tsx';
-import { Empty, ErrorBox, Glyph, Loading, ProvBadge, fmtNs, go, useAsync } from '../lib.tsx';
+import { Empty, ErrorBox, Glyph, Loading, ProvBadge, fmtInt, fmtNs, go, useAsync } from '../lib.tsx';
+import { Orrery } from '../components/Orrery.tsx';
+import { shortName } from '../components/orreryGeom.ts';
 
 const fmtVal = (d: MetricDelta, v: number) => (d.unit === 'ns' ? fmtNs(v) : `${v.toFixed(1)}${d.unit === '%' ? '%' : ''}`);
 
@@ -69,6 +71,7 @@ export function Compare({ traces, q }: { traces: TraceSummary[]; q: URLSearchPar
                 <div style={{ display: 'flex', gap: 6 }}><ProvBadge p={b.provenance} /><ProvBadge p={k.provenance} /></div>
               </div>
             </section>
+            <Skies base={base} cand={cand} />
 
             {lines.status === 'ready' && lines.data && <GateLines a={lines.data[0]} b={lines.data[1]} ids={[b.id, k.id]} />}
 
@@ -180,6 +183,45 @@ function ChainChanges({ chains, gated }: { chains: ChainDelta[]; gated: boolean 
             </tbody>
           ))}
         </table>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Two skies: every run of the gated span in the baseline and in the candidate, drawn the same way.
+ * Threads with no counterpart in the baseline are red stars, and they can only appear on the right.
+ */
+function Skies({ base, cand }: { base: string; cand: string }) {
+  const [c] = useAsync(() => api.instant(cand, { base }), [base, cand]);
+  const span = c.status === 'ready' ? c.data?.span.name ?? undefined : undefined;
+  const [b] = useAsync(() => (span ? api.instant(base, { span }).catch(() => null) : Promise.resolve(null)), [base, span]);
+  if (c.status !== 'ready' || !c.data || !c.data.sky.length || b.status !== 'ready' || !b.data) return null;
+  const fresh = c.data.threads.filter((t) => t.inBaseline === false).map((t) => shortName(t.label));
+  return (
+    <section className="skies" aria-labelledby="skies-h">
+      <h2 id="skies-h">
+        Two skies: <span className="ledger">{c.data.span.name}</span>
+      </h2>
+      <p className="muted skies-lead">Each dot is one run, placed by when it started (around) and how long it took (outward). Red dots missed the budget.</p>
+      <div className="skies-row">
+        <figure>
+          <div className="orr-stage">
+            <Orrery scene={b.data} x={0} mode="sky" title={`Baseline: ${b.data.totals.misses} of ${b.data.totals.instances} runs missed`} />
+          </div>
+          <figcaption>
+            Baseline · {fmtInt(b.data.totals.misses)} of {fmtInt(b.data.totals.instances)} runs missed
+          </figcaption>
+        </figure>
+        <figure>
+          <div className="orr-stage">
+            <Orrery scene={c.data} x={0} mode="sky" title={`Candidate: ${c.data.totals.misses} of ${c.data.totals.instances} runs missed`} />
+          </div>
+          <figcaption>
+            Candidate · {fmtInt(c.data.totals.misses)} of {fmtInt(c.data.totals.instances)} runs missed
+            {fresh.length > 0 && <span className="is-crit"> · new: {fresh.join(', ')}</span>}
+          </figcaption>
+        </figure>
       </div>
     </section>
   );
