@@ -19,7 +19,7 @@ test('lists seeded synthetic samples and real QNX captures, serves analysis, tim
   await withServer({}, async (base) => {
     const list = await (await fetch(`${base}/api/traces`)).json();
     const prov = Object.fromEntries(list.items.map((t: { id: string; provenance: string }) => [t.id, t.provenance]));
-    assert.deepEqual(prov, { 'sample-baseline': 'synthetic', 'sample-regression': 'synthetic', 'qnx-baseline': 'live', 'qnx-regression': 'live' });
+    assert.deepEqual(prov, { 'sample-baseline': 'synthetic', 'sample-regression': 'synthetic', 'qnx-baseline': 'live', 'qnx-regression': 'live', 'qnx-baseline-rerun': 'live', 'qnx-fix': 'live' });
     const real = await (await fetch(`${base}/api/traces/qnx-regression/spans`)).json();
     assert.ok(real.gaps.length > 0, 'real VM capture reports its silent gaps');
     const a = await (await fetch(`${base}/api/traces/sample-regression`)).json();

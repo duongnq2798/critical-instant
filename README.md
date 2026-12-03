@@ -38,7 +38,9 @@ Multi-hop message chains (not gated; --gate-chains to gate)
 1
 ```
 
-The capture ran on QNX 8.0 in VirtualBox, so part of the time belongs to the hypervisor. Critical Instant measures that time and refuses to blame a thread for it. The repo also bundles **synthetic** traces from its own scheduler simulator; every screen and report labels which is which.
+The capture ran on QNX 8.0 in VirtualBox, so part of the time belongs to the hypervisor. Critical Instant measures that time and refuses to blame a thread for it.
+
+**The fix, on the same VM.** We then put the load threads below the control loop (priority 45) and restored the sensor's work, and captured again. In the fully observed misses, the sensor is again the only application thread at or above control's priority, and control waited for a CPU 29.8 ms in total instead of 81.9 ms. The gate still says FAIL, and so does an unchanged baseline re-run against the first baseline: on this VM, two runs of the same code differ by more than the gate's 20 % tolerance. We left the threshold alone; a clean before-and-after needs real hardware. All four captures and every compare result are in [the capture evidence](docs/evidence/QNX_CAPTURE.md#the-fix-run-recorded-2026-12-03). The repo also bundles **synthetic** traces from its own scheduler simulator; every screen and report labels which is which.
 
 The **Evidence card** button on Diagnostics exports the same verdict as a PNG for a chat, issue or pull request. This one comes from the regression capture above:
 

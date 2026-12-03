@@ -89,6 +89,8 @@ function getModel(store: Store, id: string): TraceModel {
 const REAL_TRACES: { id: string; name: string; file: string }[] = [
   { id: 'qnx-baseline', name: 'QNX 8.0 capture · baseline', file: 'qnx80-vbox-baseline.txt.gz' },
   { id: 'qnx-regression', name: 'QNX 8.0 capture · regression', file: 'qnx80-vbox-regression.txt.gz' },
+  { id: 'qnx-baseline-rerun', name: 'QNX 8.0 capture · baseline re-run', file: 'qnx80-vbox-baseline-rerun.txt.gz' },
+  { id: 'qnx-fix', name: 'QNX 8.0 capture · fix', file: 'qnx80-vbox-fix.txt.gz' },
 ];
 
 function seedSamples(store: Store) {

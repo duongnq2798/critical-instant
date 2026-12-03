@@ -51,3 +51,22 @@ test('miss_contention claims: exact numbers verified, wrong counts contradicted,
   // A thread that never ran during a miss: 0 ns in 0 misses is true.
   assert.equal(verifyAssertion(ctx, { type: 'miss_contention', span: 'control_cycle', thread: '794651:3', ns: 0, misses: 0 }).status, 'verified');
 });
+
+// The fix run (load threads at priority 45, below control's 50; sensor work back to 35 µs), captured on the same VM.
+// The gate still fails on this VM (an unchanged baseline re-run fails too), but the injected cause is gone:
+// in the fully observed misses, sensor is the only application thread at or above control's priority.
+test('on the real fix capture, the load threads no longer compete with control', () => {
+  const fix = load('qnx80-vbox-fix.txt.gz');
+  const mc = missContention(fix.model, 'control_cycle', base.model);
+  assert.equal(mc.prio, 50);
+  assert.equal(mc.missesExamined, 235);
+  const app = mc.contenders.filter((c) => c.atOrAbovePrio && !c.label.startsWith('procnto'));
+  assert.deepEqual(app.map((c) => c.label.replace(/\s*\[.*$/, '')), ['instant-demo/sensor']);
+  for (const c of mc.contenders.filter((c) => /instant-demo\/load/.test(c.label))) {
+    assert.equal(c.prio, 45);
+    assert.equal(c.atOrAbovePrio, false);
+  }
+  // The control thread waited for a CPU far less in its observed misses than in the regression run.
+  const regReady = missContention(reg.model, 'control_cycle', base.model).readyNs;
+  assert.ok(mc.readyNs < 0.5 * regReady, `${mc.readyNs} vs ${regReady}`);
+});

@@ -29,6 +29,8 @@ function add(id: string, name: string, createdAt: string, text: string, provenan
 Object.entries(SCENARIOS).forEach(([key, spec], i) => add(`sample-${key}`, `Synthetic · ${key}`, `2026-11-29T00:00:0${i}.000Z`, simulate(spec), 'synthetic'));
 add('qnx-baseline', 'QNX 8.0 capture · baseline', '2026-11-30T00:00:00.000Z', gunzipSync(readFileSync(join(ROOT, 'examples/traces/qnx80-vbox-baseline.txt.gz'))).toString('utf8'));
 add('qnx-regression', 'QNX 8.0 capture · regression', '2026-11-30T00:00:01.000Z', gunzipSync(readFileSync(join(ROOT, 'examples/traces/qnx80-vbox-regression.txt.gz'))).toString('utf8'));
+add('qnx-baseline-rerun', 'QNX 8.0 capture · baseline re-run', '2026-12-03T00:00:00.000Z', gunzipSync(readFileSync(join(ROOT, 'examples/traces/qnx80-vbox-baseline-rerun.txt.gz'))).toString('utf8'));
+add('qnx-fix', 'QNX 8.0 capture · fix', '2026-12-03T00:00:01.000Z', gunzipSync(readFileSync(join(ROOT, 'examples/traces/qnx80-vbox-fix.txt.gz'))).toString('utf8'));
 writeFileSync(join(OUT, 'data', 'index.json'), JSON.stringify(items));
 
 const runs = readdirSync(join(ROOT, 'examples/investigations'))

@@ -12,7 +12,7 @@ Definition of done: works · tested · handles errors · documented · integrate
 | `instant-demo` (1 kHz control loop + `MsgSend` sensor server + optional prio-55 load) | ✅ built with qcc; ran on QNX 8.0 in VirtualBox | [capture](evidence/QNX_CAPTURE.md) |
 | `instant-capture.sh` | ✅ run on the target to record both committed captures | [capture](evidence/QNX_CAPTURE.md) |
 | `instant-rm` resource manager (`/dev/instant`, `iofunc`/`dispatch`) | ✅ built with qcc; ran on QNX 8.0; counts match the demo exactly | [evidence](evidence/QNX_DEV_INSTANT.md) |
-| Real QNX trace fixtures | ✅ `examples/traces/qnx80-vbox-{baseline,regression,live-rm}.txt.gz` + an excerpt pinned by a parser test | [capture](evidence/QNX_CAPTURE.md) (commands, sha256) |
+| Real QNX trace fixtures | ✅ `examples/traces/qnx80-vbox-{baseline,regression,fix,baseline-rerun,live-rm}.txt.gz` + an excerpt pinned by a parser test | [capture](evidence/QNX_CAPTURE.md) (commands, sha256) |
 | Run on real hardware (Raspberry Pi, or a VM with dedicated cores) | ❌ not done | All captures come from QNX 8.0 in VirtualBox; absolute timings partly measure the hypervisor |
 
 ## On the host
@@ -24,7 +24,7 @@ Definition of done: works · tested · handles errors · documented · integrate
 | 9 analysis rules + root-cause attribution | ✅ | ✅ scenario and real-capture tests | ✅ | ✅ | thresholds configurable via CLI flags |
 | Message passing: exact client → server pairing from COMM events | ✅ | ✅ | ✅ | ✅ | |
 | Multi-hop message chains (incl. QNX system processes) | ✅ | ✅ | ✅ | ✅ | gated in `compare` only with `--gate-chains` |
-| Regression comparison (`instant compare`, exit 1 on regression) | ✅ | ✅ | ✅ | ✅ | real captures: FAIL, 20 regressions; runs in CI |
+| Regression comparison (`instant compare`, exit 1 on regression) | ✅ | ✅ | ✅ | ✅ | real captures: FAIL, 20 regressions; runs in CI. On the VM an unchanged baseline re-run also fails (25), so the fix run cannot pass it there ([evidence](evidence/QNX_CAPTURE.md#the-fix-run-recorded-2026-12-03)) |
 | Critical instant scene + orrery view | ✅ | ✅ engine and geometry tests | ✅ empty and fallback picks | ✅ | pick rule printed on screen |
 | Markdown report, PNG evidence card | ✅ | ✅ | — | ✅ | provenance printed on both |
 | AI investigator with claim verification | ✅ | ✅ | ✅ one correction round | ✅ | [eval](evidence/INVESTIGATE_EVAL.md): 8/8 simulator causes, 78 claims verified, 0 contradicted; real capture 13/13 verified, named 1 of the 2 injected changes |
@@ -49,4 +49,4 @@ Definition of done: works · tested · handles errors · documented · integrate
 
 ## Test results
 
-`pnpm test` → 116 tests, 116 pass (trace engine 70, investigator 13, API 9, CLI 3, MCP 2, web 19). CI also runs `pnpm typecheck`, the colour-contrast gate and a 90 kB first-load JS gate (currently 83.3 kB gzip).
+`pnpm test` → 117 tests, 117 pass (trace engine 71, investigator 13, API 9, CLI 3, MCP 2, web 19). CI also runs `pnpm typecheck`, the colour-contrast gate and a 90 kB first-load JS gate (currently 82.5 kB gzip).

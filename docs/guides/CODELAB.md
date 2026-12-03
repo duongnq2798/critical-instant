@@ -95,7 +95,7 @@ Critical Instant regression check PASS
 No regressions beyond 20% tolerance. 0 improvement(s).
 ```
 
-Threads are matched across boots by process and thread name, not by pid, so two captures from different runs can be compared. `-o gate.md` writes the same result as a Markdown table for a CI summary, and `--tolerance 0.3` widens the allowed change. Multi-hop message chains (a server that sends its own message while serving yours) are matched across the two runs and listed hop by hop; add `--gate-chains` to make a slower hop fail the check too. A hop is compared only when both runs have at least 20 exchanges on it.
+Threads are matched across boots by process and thread name, not by pid, so two captures from different runs can be compared. `-o gate.md` writes the same result as a Markdown table for a CI summary, and `--tolerance 0.3` widens the allowed change. Before you gate on timing, capture the baseline twice and compare the two: if an unchanged build fails against itself, the target is too noisy for that tolerance. On our VirtualBox VM it does (25 regressions), which is why the [fix run](../evidence/QNX_CAPTURE.md#the-fix-run-recorded-2026-12-03) cannot pass there. Multi-hop message chains (a server that sends its own message while serving yours) are matched across the two runs and listed hop by hop; add `--gate-chains` to make a slower hop fail the check too. A hop is compared only when both runs have at least 20 exchanges on it.
 
 That exit code is the whole gate. Put it in any CI system. In GitHub Actions:
 
