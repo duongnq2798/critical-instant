@@ -4,7 +4,11 @@
 
 Critical Instant turns QNX 8.0 kernel traces into answers. Wrap a deadline-bound code path in two probe macros, capture with the stock `tracelogger`, and Critical Instant tells you every time the budget was missed, the exact window it happened in, and which threads held the CPUs instead — with evidence you can click through, not a guess.
 
-**[Try it in your browser](https://duongnq2798.github.io/critical-instant/)** (no install; the engine runs in the page, and a trace you add is never uploaded) · **[2½-minute video](https://youtu.be/TiynrWnOpB8)** · **[Codelab](docs/guides/CODELAB.md)**
+**[Try it in your browser](https://duongnq2798.github.io/critical-instant/)** (no install; the engine runs in the page, and a trace you add is never uploaded) · **[2½-minute video](https://youtu.be/9hbdLSTIGXU)** · **[Codelab](docs/guides/CODELAB.md)**
+
+[![The critical instant of the QNX 8.0 regression capture: while control waited 2,108.8 µs for a CPU, sensor, load1 and load2 held the two CPUs](docs/evidence/orrery-qnx-regression.png)](https://duongnq2798.github.io/critical-instant/#/t/qnx-regression/instant?base=qnx-baseline)
+
+_The critical instant of the real QNX 8.0 regression capture. Orbits are priorities, the two arms are the two CPUs, the rim is one `control_cycle` run against its 400 µs budget, and the ledger on the right adds up who held the CPUs while `control` waited. [Why the name](#why-the-name)._
 
 On a real QNX 8.0 capture ([how it was captured](docs/evidence/QNX_CAPTURE.md)):
 
@@ -44,7 +48,7 @@ The **Evidence card** button on Diagnostics exports the same verdict as a PNG fo
 
 In real-time scheduling theory, the **critical instant** (Liu & Layland, 1973) is the moment a task is released at the same time as every higher-priority task. That is when its response time is at its worst. If a task meets its deadline at its critical instant, it meets it always.
 
-That is the moment this tool looks for. In the synthetic demo regression, two priority-55 camera workers wake in phase with the priority-50 control loop. Each deadline miss happens at one of those instants, and Critical Instant shows you which one.
+That is the moment this tool looks for. Of the fully observed misses of a span (no silent gap inside), the Critical instant view opens the one in which the most application threads at or above the victim's priority ran while it waited for a CPU; ties go to the longer wait. On the QNX 8.0 regression capture that is a `control_cycle` run that waited 2,108.8 µs for a CPU and took 3,555.1 µs (8.9× its budget) while `sensor`, then the priority-55 `load1` and `load2` (both new in that build) held the CPUs. 24 of 407 fully observed misses had all three. An idle thread also ran for 1,047 µs while `control` was READY; the view says so and says the trace does not record why, and time with no event on any CPU is counted as unobserved instead of handed to a thread. In the synthetic demo regression, two priority-55 camera workers wake in phase with the priority-50 control loop, and each miss lands on one of those instants.
 
 ## Why this matters
 

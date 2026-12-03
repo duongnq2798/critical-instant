@@ -60,6 +60,15 @@ Critical Instant then:
 
 Every finding states its confidence and why. Every screen and report labels where the trace came from: **QNX capture** or **synthetic**.
 
+## The critical instant
+
+Liu & Layland (1973) showed that a periodic task's worst response time comes when it is released together with every higher-priority task: its **critical instant**. Critical Instant looks for that moment in a real trace, and the home page and the Critical instant view open on it.
+
+- **Which run it shows.** Of the fully observed misses (no silent gap inside), the one in which the most application threads at or above the victim's priority ran while it waited for a CPU. Ties go to the longer wait, then to the earlier run. The page prints this rule and how many misses share the same contenders. On the QNX 8.0 regression capture it picks a `control_cycle` run that waited 2,108.8 µs for a CPU and finished after 3,555.1 µs (8.9× its budget): `sensor` held a CPU, then the priority-55 `load1` and `load2`, both absent from the baseline build. 24 of 407 fully observed misses had all three.
+- **The orrery.** Each thread sits on an orbit set by its priority, closer to the microkernel at the centre the higher it is; `procnto`'s own threads have an inner ring. Two arms, one per CPU, point at the thread each CPU ran at that moment. The victim's run is drawn around the rim as RUNNING and READY arcs against its budget, and the outer ring holds all 2,950 runs of the span (red over budget, grey bands where no CPU recorded anything). It replays slowed down (970× on this capture), and you can pause it and drag through the run by hand. A ledger beside it adds up, in µs measured from the trace, who held the CPUs while the victim waited.
+- **What it will not claim.** In that capture an idle thread ran for 1,047 µs on one CPU while `control` was READY. The page says so and says the trace does not record why. On a VM the likely cause is the hypervisor, but the tool does not guess. Time with no event on any CPU is counted as unobserved, never handed to a thread.
+- **Across the product.** A finding's "Open this instant" link opens the run at that finding's time; a trace you drop in assembles its orrery from the engine's real stages before it opens; and the PNG evidence card draws the same orrery at the longest stretch where the victim waited while every CPU ran a thread at or above its priority.
+
 ## How we built it
 
 - **On the target (C, QNX 8.0):** `instant_probe.h` and a demo workload. It has a 1 kHz, priority-50 control loop with a 400 µs budget that calls a sensor server with `MsgSend` every cycle (`ChannelCreate`/`MsgReceive`/`MsgReply`), plus optional priority-55 load threads that cause a regression. It builds with `qcc` from SDP 8.0 for x86_64 and aarch64le with 0 warnings under `-Wall -Wextra`.
