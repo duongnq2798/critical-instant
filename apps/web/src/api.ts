@@ -1,4 +1,5 @@
 // Typed client for the Critical Instant API. Types mirror packages/trace-engine/src/types.ts.
+export type { InstantScene, InstantThread } from '../../../packages/trace-engine/src/instant.ts';
 export type Provenance = 'synthetic' | 'imported' | 'live';
 export type Severity = 'critical' | 'warning' | 'info';
 

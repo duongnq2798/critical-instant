@@ -1,0 +1,343 @@
+// The Orrery: one control cycle of a QNX trace as an engraved star chart. Every mark is computed (see orreryGeom.ts);
+// the angle on an orbit is layout only and the legend says so.
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactElement } from 'react';
+import type { InstantScene } from '../api.ts';
+import { fmtInt } from '../lib.tsx';
+import { C, RAD, VIEW, arcPath, crankStep, describe, layout, ledgerAt, onCpu, peakTime, pol, shortName, skyBudgetRadius, skyPoint, slowdown, stateAt, timeAngle } from './orreryGeom.ts';
+
+const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const us = (ns: number) => (ns / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+export interface Clock {
+  x: number;
+  playing: boolean;
+  set(x: number): void;
+  toggle(): void;
+  slow: number;
+}
+
+/** Time inside the scene's window. Plays the window in playMs and loops; under reduced motion it rests at the peak. */
+export function useInstantClock(scene: InstantScene, playMs = 4000): Clock {
+  const [w0, w1] = scene.windowNs;
+  const [x, setX] = useState(() => (reduced() ? peakTime(scene) : w0));
+  const [playing, setPlaying] = useState(() => !reduced());
+  useEffect(() => {
+    setX(reduced() ? peakTime(scene) : w0);
+    setPlaying(!reduced());
+  }, [scene, w0]);
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    let last = performance.now();
+    const k = (w1 - w0) / playMs;
+    const tick = (now: number) => {
+      const dt = Math.min(64, now - last);
+      last = now;
+      setX((v) => (v + dt * k > w1 ? w0 : v + dt * k));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, w0, w1, playMs]);
+  return {
+    x,
+    playing,
+    set: (v) => {
+      setPlaying(false);
+      setX(Math.min(w1, Math.max(w0, v)));
+    },
+    toggle: () => setPlaying((p) => !p),
+    slow: slowdown(scene, playMs),
+  };
+}
+
+const star = (x: number, y: number, s: number) =>
+  `M${x},${y - s}L${x + s * 0.28},${y - s * 0.28}L${x + s},${y}L${x + s * 0.28},${y + s * 0.28}L${x},${y + s}L${x - s * 0.28},${y + s * 0.28}L${x - s},${y}L${x - s * 0.28},${y - s * 0.28}Z`;
+
+const Sky = memo(function Sky({ scene }: { scene: InstantScene }) {
+  const budget = scene.span.budgetNs;
+  const br = skyBudgetRadius(scene);
+  const D = scene.trace.durationNs;
+  const at = ((scene.instance.start - scene.trace.start) / D) * 360;
+  const [px0, py0] = pol(RAD.sky0 - 4, at);
+  const [px1, py1] = pol(RAD.sky1 + 8, at);
+  return (
+    <g className="orr-sky" aria-hidden="true">
+      {scene.gaps
+        .filter(([a, b]) => (b - a) * 1000 >= D / 720)
+        .map(([a, b], i) => (
+          <path key={i} d={arcPath((RAD.sky0 + RAD.sky1) / 2, ((a * 1000) / D) * 360, ((b * 1000) / D) * 360)} className="orr-gap" strokeWidth={RAD.sky1 - RAD.sky0} />
+        ))}
+      {scene.sky.map(([s, d], i) => {
+        const [x, y] = skyPoint(scene, s, d);
+        const over = budget != null && d * 1000 > budget;
+        return <circle key={i} cx={x} cy={y} r={over ? 1.5 : 1.05} className={over ? 'orr-dot-over' : 'orr-dot'} />;
+      })}
+      {br && <circle cx={C} cy={C} r={br} className="orr-sky-budget" />}
+      {scene.sky.length > 0 && <line x1={px0} y1={py0} x2={px1} y2={py1} className="orr-pointer" />}
+    </g>
+  );
+});
+
+const Limb = memo(function Limb({ scene }: { scene: InstantScene }) {
+  const [w0, w1] = scene.windowNs;
+  const span = w1 - w0;
+  const step = span > 6_000_000 ? 500_000 : span > 1_500_000 ? 100_000 : 50_000;
+  const major = step * 5;
+  const ticks: ReactElement[] = [];
+  for (let ns = Math.ceil(w0 / step) * step; ns <= w1; ns += step) {
+    const maj = ns % major === 0;
+    const a = timeAngle(scene, ns);
+    const [x0, y0] = pol(RAD.limb + 14, a);
+    const [x1, y1] = pol(RAD.limb + 14 - (maj ? 12 : 4), a);
+    ticks.push(<line key={ns} x1={x0} y1={y0} x2={x1} y2={y1} className={maj ? 'orr-tick-maj' : 'orr-tick'} />);
+    if (maj) {
+      const [lx, ly] = pol(RAD.limb - 26, a);
+      ticks.push(
+        <text key={`l${ns}`} x={lx} y={ly + 3.5} className="orr-mono-s" textAnchor="middle">
+          {ns === 0 ? 'release' : `${ns / 1e6} ms`}
+        </text>,
+      );
+    }
+  }
+  const mark = (ns: number, cls: string, label: string) => {
+    const a = timeAngle(scene, ns);
+    const [x0, y0] = pol(RAD.limb - 14, a);
+    const [x1, y1] = pol(RAD.limb + 22, a);
+    const [lx, ly] = pol(RAD.limb + 30, a);
+    return (
+      <g className={cls}>
+        <line x1={x0} y1={y0} x2={x1} y2={y1} />
+        <text x={lx} y={ly + 4} textAnchor={a > 180 ? 'end' : 'start'}>
+          {label}
+        </text>
+      </g>
+    );
+  };
+  return (
+    <g aria-hidden="true">
+      <circle cx={C} cy={C} r={RAD.limb + 14} className="orr-limb" />
+      <circle cx={C} cy={C} r={RAD.limb - 14} className="orr-limb-in" />
+      {ticks}
+      {scene.span.budgetNs != null && mark(scene.span.budgetNs, 'orr-mark-budget', `budget ${us(scene.span.budgetNs)} µs`)}
+      {mark(scene.instance.durationNs, 'orr-mark-done', `${scene.span.budgetNs != null ? 'done' : 'ran'} · ${us(scene.instance.durationNs)} µs`)}
+    </g>
+  );
+});
+
+/** One CPU arm. The angle is kept unwrapped so the CSS transition always turns the short way. */
+function Arm({ cpu, r, a, empty }: { cpu: number; r: number; a: number; empty: boolean }) {
+  const turn = useRef(a);
+  const d = ((a - turn.current + 540) % 360) - 180;
+  turn.current += d;
+  const reach = Math.max(24, r - (empty ? 0 : 16));
+  const [tx, ty] = pol(Math.max(52, r * 0.55), a);
+  return (
+    <g className={empty ? 'orr-arm is-empty' : 'orr-arm'}>
+      <g className="orr-arm-rot" style={{ transform: `rotate(${turn.current}deg)` }}>
+        <line x1={C} y1={C - 20} x2={C} y2={C - reach} />
+        {!empty && <circle cx={C} cy={C - r} r={15} className="orr-lens" />}
+      </g>
+      <text x={tx} y={ty - 8} textAnchor="middle" className="orr-mono-s orr-arm-tag">
+        {empty ? `CPU ${cpu} · no thread recorded` : `CPU ${cpu}`}
+      </text>
+    </g>
+  );
+}
+
+export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene; x: number; mode?: 'hero' | 'full' | 'sky'; title: string }) {
+  const lay = useMemo(() => layout(scene), [scene]);
+  const peakDesc = useMemo(() => describe(scene, peakTime(scene)), [scene]);
+  const victim = scene.threads.find((t) => t.key === scene.span.victim)!;
+  const timed = mode !== 'sky';
+  const rec = victim.iv.filter((i) => i[2] === 'RUNNING' || i[2] === 'READY');
+  const missed = scene.span.budgetNs != null && scene.instance.durationNs > scene.span.budgetNs;
+  const [hx0, hy0] = pol(RAD.limb - 18, timeAngle(scene, x));
+  const [hx1, hy1] = pol(RAD.limb + 18, timeAngle(scene, x));
+  return (
+    <svg className={`orr orr-${mode}`} viewBox={`0 0 ${VIEW} ${VIEW}`} role="img" aria-label={title}>
+      <title>{title}</title>
+      <desc>{peakDesc}</desc>
+      <Sky scene={scene} />
+      {timed && <Limb scene={scene} />}
+      {timed &&
+        rec.map((i, k) => {
+          const a = Math.max(i[0], scene.windowNs[0]);
+          const b = Math.min(i[1], x);
+          return b > a ? <path key={k} d={arcPath(RAD.limb, timeAngle(scene, a), timeAngle(scene, b))} className={i[2] === 'RUNNING' ? 'orr-rec-run' : 'orr-rec-ready'} /> : null;
+        })}
+      {timed && scene.span.budgetNs != null && x > scene.span.budgetNs && (
+        <path d={arcPath(RAD.limb + 18, timeAngle(scene, scene.span.budgetNs), timeAngle(scene, Math.min(x, scene.instance.durationNs)))} className="orr-miss" />
+      )}
+      {timed && <line x1={hx0} y1={hy0} x2={hx1} y2={hy1} className="orr-hand" />}
+      {lay.bands.map((b) => {
+        const [lx, ly] = pol(b.r, 180);
+        return (
+          <g key={b.id} aria-hidden="true">
+            <circle cx={C} cy={C} r={b.r} className={b.id === 'idle' ? 'orr-orbit is-idle' : 'orr-orbit'} />
+            <text x={lx} y={ly + 14} textAnchor="middle" className="orr-ring-l">
+              {b.label}
+            </text>
+          </g>
+        );
+      })}
+      <g className="orr-hub" aria-hidden="true">
+        {Array.from({ length: 48 }, (_, i) => {
+          const [x0, y0] = pol(14, i * 7.5);
+          const [x1, y1] = pol(i % 4 ? 20 : 27, i * 7.5);
+          return <line key={i} x1={x0} y1={y0} x2={x1} y2={y1} />;
+        })}
+        <circle cx={C} cy={C} r={12} />
+        <text x={C} y={C + 46} textAnchor="middle" className="orr-mono-s">
+          procnto · microkernel
+        </text>
+      </g>
+      {timed &&
+        Array.from({ length: scene.trace.cpus }, (_, c) => {
+          const t = onCpu(scene, c, x);
+          const b = t ? lay.bodies.find((q) => q.key === t.key) : undefined;
+          return <Arm key={c} cpu={c} r={b?.r ?? 34} a={b?.a ?? (c * 360) / scene.trace.cpus} empty={!b} />;
+        })}
+      {lay.bodies.map((b) => {
+        const t = scene.threads.find((q) => q.key === b.key)!;
+        const st = timed ? stateAt(t, x)?.[2] : undefined;
+        const [px, py] = pol(b.r, b.a);
+        const [lx, ly] = pol(b.r + (b.r < 120 ? 26 : 30), b.a);
+        const sin = Math.sin((b.a * Math.PI) / 180);
+        const anchor = sin > 0.3 ? 'start' : sin < -0.3 ? 'end' : 'middle';
+        const isNew = b.inBaseline === false;
+        return (
+          <g key={b.key} className={`orr-body${st === 'RUNNING' ? ' is-run' : ''}${st === 'READY' ? ' is-ready' : ''}${b.victim ? ' is-victim' : ''}${isNew ? ' is-new' : ''}`}>
+            {st === 'READY' && <circle cx={px} cy={py} r={b.victim ? 17 : 12} className={b.victim ? 'orr-halo orr-pulse' : 'orr-halo'} />}
+            {isNew ? <path d={star(px, py, 11)} className="orr-star" /> : <circle cx={px} cy={py} r={b.victim ? 9 : b.idle ? 4.5 : 6.5} className="orr-dot-body" />}
+            {b.victim && <circle cx={px} cy={py} r={13} className="orr-victim-ring" />}
+            <text x={lx} y={ly + 5} textAnchor={anchor} className={b.r < 120 ? 'orr-name is-small' : 'orr-name'}>
+              {b.name}
+            </text>
+            {isNew && (
+              <text x={lx} y={ly + 19} textAnchor={anchor} className="orr-mono-s is-crit">
+                NEW IN THIS BUILD
+              </text>
+            )}
+            {b.victim && (
+              <text x={lx} y={ly + 19} textAnchor={anchor} className="orr-mono-s">
+                {missed ? 'MISSED ITS DEADLINE' : 'WAITED FOR A CPU'}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** Play/pause and a range input over the window. Keys: arrows 10 µs, PageUp/PageDown 100 µs, Home/End. */
+export function Crank({ scene, clock }: { scene: InstantScene; clock: Clock }) {
+  const v = scene.threads.find((t) => t.key === scene.span.victim)!;
+  const st = stateAt(v, clock.x)?.[2];
+  const b = scene.span.budgetNs;
+  const phase = clock.x < 0 ? 'before release' : clock.x > scene.instance.durationNs ? 'done' : b != null && clock.x > b ? 'over budget' : b != null ? 'inside budget' : 'waiting';
+  // Screen readers hear the state at most once a second, and always the last position.
+  const [said, setSaid] = useState('');
+  const lastSaid = useRef(0);
+  useEffect(() => {
+    const wait = Math.max(0, 1000 - (performance.now() - lastSaid.current));
+    const id = setTimeout(() => {
+      lastSaid.current = performance.now();
+      setSaid(describe(scene, clock.x));
+    }, wait);
+    return () => clearTimeout(id);
+  }, [scene, clock.x]);
+  const [w0, w1] = scene.windowNs;
+  return (
+    <div className="orr-crank">
+      <div className="orr-readout ledger">
+        <span>
+          t = {clock.x >= 0 ? '+' : '−'}
+          {us(Math.abs(clock.x))} µs from release
+        </span>
+        <span>
+          {shortName(v.label)}: <b className={st === 'RUNNING' ? 'is-run' : st === 'READY' ? 'is-ready' : ''}>{st === 'RUNNING' ? 'running' : st === 'READY' ? 'waiting for a CPU' : st ? st.toLowerCase() : 'no event'}</b>
+          {' · '}
+          <span className={phase === 'over budget' ? 'is-crit' : ''}>{phase}</span>
+        </span>
+      </div>
+      <div className="orr-crank-row">
+        <button type="button" className="orr-play" onClick={clock.toggle} aria-label={clock.playing ? 'Pause' : 'Play'}>
+          {clock.playing ? '❚❚' : '▶'}
+        </button>
+        <input
+          type="range"
+          min={w0}
+          max={w1}
+          step={1000}
+          value={Math.round(clock.x)}
+          aria-label="Time in the cycle"
+          aria-valuetext={`${us(clock.x)} µs from release`}
+          onChange={(e) => clock.set(Number(e.target.value))}
+          onKeyDown={(e) => {
+            const n = crankStep(scene, clock.x, e.key);
+            if (n != null) {
+              e.preventDefault();
+              clock.set(n);
+            }
+          }}
+        />
+      </div>
+      <p className="sr-only" aria-live="polite">
+        {said}
+      </p>
+    </div>
+  );
+}
+
+/** Who ran while the victim waited for a CPU, counting up with the crank. */
+export function OrreryLedger({ scene, x }: { scene: InstantScene; x: number }) {
+  const at = ledgerAt(scene, x);
+  const rows = scene.ledger.filter((r) => r.ns >= 1000);
+  const max = Math.max(1, ...rows.map((r) => r.ns));
+  const vname = shortName(scene.span.label);
+  const th = (k: string) => scene.threads.find((t) => t.key === k)!;
+  return (
+    <section className="orr-ledger" aria-labelledby="orr-ledger-h">
+      <h2 id="orr-ledger-h">
+        While <span className="ledger">{vname}</span> waited for a CPU, these ran
+      </h2>
+      <ol>
+        {rows.map((r) => {
+          const t = th(r.key);
+          const v = at.get(r.key) ?? 0;
+          return (
+            <li key={r.key} className={t.inBaseline === false ? 'is-new' : t.idle ? 'is-idle' : ''}>
+              <span className="orr-name">{shortName(t.label)}</span>
+              <span className="ledger muted">{t.idle ? 'idle' : `prio ${t.prio ?? '?'}`}</span>
+              {t.inBaseline === false ? <span className="orr-tag">new in this build</span> : <span />}
+              <span className="ledger orr-ledger-v">{us(v)} µs</span>
+              <span className="orr-bar" aria-hidden="true">
+                <i style={{ width: `${(v / max) * 100}%` }} />
+              </span>
+              {t.idle && <span className="orr-note">An idle thread ran while {vname} was READY. The trace does not record why.</span>}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="orr-foot">
+        {vname} waited {us(scene.readyNs)} µs for a CPU in this {scene.span.name ? 'cycle' : 'stretch'}
+        {scene.span.budgetNs != null ? ` and finished after ${us(scene.instance.durationNs)} µs, ${(scene.instance.durationNs / scene.span.budgetNs).toFixed(1)}× its budget` : ''}. {scene.pick.text}
+        {scene.totals.instances > 0 && ` ${fmtInt(scene.totals.misses)} of ${fmtInt(scene.totals.instances)} runs missed.`}
+      </p>
+    </section>
+  );
+}
+
+export function OrreryLegend({ scene, clock }: { scene: InstantScene; clock?: Clock }) {
+  return (
+    <p className="orr-legend">
+      Orbit radius = thread priority (closer to the microkernel runs first). Angle on an orbit is layout only. Arms = the {scene.trace.cpus} CPUs, each pointing at the thread it ran.
+      {scene.threads.some((t) => t.inBaseline === false) && ' Red star = a thread with no counterpart in the baseline.'}
+      {scene.sky.length > 0 && ` Outer ring = all ${fmtInt(scene.sky.length)} runs of ${scene.span.name} in the capture, by time (around) and duration (outward); red = over budget, grey band = no events on any CPU.`}
+      {clock && ` Plays ${fmtInt(Math.round(clock.slow))}× slower than real time.`}
+    </p>
+  );
+}
