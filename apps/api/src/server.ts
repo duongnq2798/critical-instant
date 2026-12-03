@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { extname, join, resolve, dirname } from 'node:path';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { analyzeTrace, compareAnalyses, parseTraceText, renderComparisonMarkdown, renderMarkdownReport, simulate, SCENARIOS, timelineWindow, histogram, windowStats, QueryError } from '../../../packages/trace-engine/src/index.ts';
+import { analyzeTrace, compareAnalyses, parseTraceText, renderComparisonMarkdown, renderMarkdownReport, simulate, SCENARIOS, timelineWindow, histogram, windowStats, QueryError, criticalInstant, parsePick } from '../../../packages/trace-engine/src/index.ts';
 import { investigate, isCredentialError } from '../../../packages/investigate/src/index.ts';
 import type { Analysis, TraceModel, Provenance } from '../../../packages/trace-engine/src/index.ts';
 
@@ -288,7 +288,7 @@ export function createApp(opts: AppOptions = {}) {
         if (!run) throw new HttpError(404, 'not-found', 'investigation not found');
         return send(res, 200, run);
       }
-      const m = /^\/api\/traces\/([\w-]+)(?:\/(timeline|report\.md|latency|raw|spans|window|investigate))?$/.exec(p);
+      const m = /^\/api\/traces\/([\w-]+)(?:\/(timeline|report\.md|latency|raw|spans|window|instant|investigate))?$/.exec(p);
       if (m) {
         const rec = store.records.get(m[1]);
         if (!rec) throw new HttpError(404, 'not-found', `trace ${m[1]} not found`);
@@ -341,6 +341,19 @@ export function createApp(opts: AppOptions = {}) {
             return send(res, 200, windowStats(model, Number(url.searchParams.get('from')), Number(url.searchParams.get('to'))));
           } catch (e) {
             if (e instanceof QueryError) throw new HttpError(400, 'bad-range', e.message);
+            throw e;
+          }
+        }
+        if (sub === 'instant') {
+          // The critical instant: one instance of a budgeted span, chosen by a printed rule, with what the Orrery draws.
+          const bid = url.searchParams.get('base');
+          const brec = bid ? store.records.get(bid) : undefined;
+          if (bid && !brec) throw new HttpError(404, 'not-found', `trace ${bid} not found`);
+          try {
+            const opts = { span: url.searchParams.get('span') ?? undefined, pick: parsePick(url.searchParams.get('pick')), baseline: brec ? getModel(store, brec.id) : undefined };
+            return send(res, 200, criticalInstant(model, opts));
+          } catch (e) {
+            if (e instanceof QueryError) throw new HttpError(400, 'bad-span', e.message);
             throw e;
           }
         }

@@ -1,0 +1,138 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { arcPath, crankStep, describe, endWord, instantHref, layout, ledgerAt, limbTicks, onCpu, peakTime, pol, shortName, slowdown, stateAt, timeAngle, victimCaption } from '../src/components/orreryGeom.ts';
+import type { InstantScene } from '../../../packages/trace-engine/src/instant.ts';
+
+const scene: InstantScene = JSON.parse(readFileSync(new URL('../public/scenes/qnx-regression.json', import.meta.url), 'utf8'));
+const dist = (p: { r: number; a: number }, q: { r: number; a: number }) => {
+  const [x1, y1] = pol(p.r, p.a);
+  const [x2, y2] = pol(q.r, q.a);
+  return Math.hypot(x1 - x2, y1 - y2);
+};
+
+test('radius falls with priority: kernel inside, idle outside', () => {
+  const { bodies } = layout(scene);
+  const r = (k: string) => bodies.find((b) => b.key === k)!.r;
+  assert.ok(r('1:5') < r('794651:4'), 'kernel inside prio 55');
+  assert.ok(r('794651:4') < r('794651:2'), 'prio 55 inside prio 50');
+  assert.ok(r('794651:2') < r('1:1'), 'idle outermost');
+  assert.equal(r('794651:4'), r('794651:5'));
+});
+
+test('angles are stable and no two bodies are closer than 30 px', () => {
+  const a = layout(scene).bodies;
+  const b = layout(JSON.parse(JSON.stringify(scene))).bodies;
+  assert.deepEqual(a.map((x) => x.a), b.map((x) => x.a));
+  for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) assert.ok(dist(a[i], a[j]) >= 30, `${a[i].key} vs ${a[j].key}: ${dist(a[i], a[j]).toFixed(1)}`);
+});
+
+test('layout spreads crowded bands (12 threads at one priority, 4 CPUs)', () => {
+  const t = scene.threads.find((x) => x.key === '794651:2')!;
+  const crowd = Array.from({ length: 12 }, (_, i) => ({ ...t, key: `9:${i}`, label: `demo/w${i} [9:${i}]` }));
+  const s: InstantScene = { ...scene, trace: { ...scene.trace, cpus: 4 }, threads: [...scene.threads, ...crowd] };
+  const bodies = layout(s).bodies;
+  for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) assert.ok(dist(bodies[i], bodies[j]) >= 30, `${bodies[i].key} vs ${bodies[j].key}`);
+});
+
+test('state, CPU occupancy and the ledger agree with the engine', () => {
+  const victim = scene.threads.find((t) => t.key === scene.span.victim)!;
+  const all = ledgerAt(scene, Infinity);
+  for (const r of scene.ledger) assert.ok(Math.abs((all.get(r.key) ?? 0) - r.ns) <= 2, `${r.key}: ${all.get(r.key)} vs ${r.ns}`);
+  assert.equal(ledgerAt(scene, scene.windowNs[0]).size, 0);
+  const p = peakTime(scene);
+  assert.ok(p >= 0 && p <= scene.instance.durationNs);
+  assert.equal(stateAt(victim, p)?.[2], 'READY');
+  for (let c = 0; c < scene.trace.cpus; c++) {
+    const t = onCpu(scene, c, p);
+    assert.ok(t && !t.idle && (t.prio ?? -1) >= (scene.span.prio ?? 0), `CPU ${c} at the peak runs ${t?.key}`);
+  }
+});
+
+test('time maps onto the limb, slowdown is stated, the description names both CPUs', () => {
+  assert.equal(timeAngle(scene, scene.windowNs[0]), 0);
+  assert.equal(timeAngle(scene, scene.windowNs[1]), 360);
+  assert.ok(slowdown(scene, 4000) > 500);
+  const d = describe(scene, peakTime(scene));
+  assert.match(d, /CPU 0: /);
+  assert.match(d, /CPU 1: /);
+  assert.match(d, /waiting for a CPU/);
+  assert.equal(arcPath(100, 10, 10), '');
+  assert.equal(shortName('procnto-smp-instr/clock_cpu_0 [1:5]'), 'clock_cpu_0'); // trace names are shown as recorded, same as the engine's text
+  assert.equal(shortName('instant-demo/load1 [794651:4]'), 'load1');
+});
+
+test('the legend slow-down for the hero scene is the window length over 4 s', () => {
+  const ms = (scene.windowNs[1] - scene.windowNs[0]) / 1e6;
+  assert.equal(slowdown(scene, 4000), 4000 / ms);
+});
+
+test('crank keys: 10 µs arrows, 100 µs pages, Home/End to release and completion', () => {
+  assert.equal(crankStep(scene, 1_000_000, 'ArrowRight'), 1_010_000);
+  assert.equal(crankStep(scene, 1_000_000, 'ArrowLeft'), 990_000);
+  assert.equal(crankStep(scene, 1_000_000, 'PageUp'), 1_100_000);
+  assert.equal(crankStep(scene, 1_000_000, 'PageDown'), 900_000);
+  assert.equal(crankStep(scene, 1_000_000, 'Home'), 0);
+  assert.equal(crankStep(scene, 1_000_000, 'End'), scene.instance.durationNs);
+  assert.equal(crankStep(scene, scene.windowNs[1], 'ArrowRight'), scene.windowNs[1]);
+  assert.equal(crankStep(scene, 0, 'a'), null);
+});
+
+test('the victim sits at 9 o\'clock, outer bodies never share a sector, and repeated names get their thread id', () => {
+  const { bodies } = layout(scene);
+  assert.equal(bodies.find((b) => b.victim)!.a, 270);
+  const outer = bodies.filter((b) => !b.kernel || b.idle).map((b) => b.a).sort((p, q) => p - q);
+  for (let i = 0; i < outer.length; i++) {
+    const gap = ((outer[(i + 1) % outer.length] - outer[i]) + 360) % 360 || 360;
+    assert.ok(gap >= 360 / outer.length - 1e-9, `gap ${gap}`);
+  }
+  const names = bodies.map((b) => b.name);
+  assert.equal(new Set(names).size, names.length, names.join(', '));
+  assert.ok(names.includes('tracelogger 1') && names.includes('tracelogger 3'), names.join(', '));
+});
+
+test('ring labels sit in an empty sector near 6 o\'clock', () => {
+  const { bodies, labelAngle } = layout(scene);
+  assert.ok(Math.abs(labelAngle - 180) <= 360 / bodies.length, `${labelAngle}`);
+  for (const b of bodies.filter((q) => !q.kernel || q.idle)) assert.ok(Math.abs(((b.a - labelAngle + 540) % 360) - 180) >= 15, `${b.key} at ${b.a}`);
+});
+
+test('kernel bodies sit between the outer sectors and away from the ring labels, so arms and labels do not cross them', () => {
+  const { bodies, labelAngle } = layout(scene);
+  const off = (p: number, q: number) => Math.abs(((p - q + 540) % 360) - 180);
+  const outer = bodies.filter((b) => !b.kernel || b.idle);
+  for (const k of bodies.filter((b) => b.kernel && !b.idle)) {
+    for (const o of outer) assert.ok(off(k.a, o.a) >= 15, `${k.key} at ${k.a} vs ${o.key} at ${o.a}`);
+    assert.ok(off(k.a, labelAngle) >= 15, `${k.key} at ${k.a} vs labels at ${labelAngle}`);
+  }
+});
+
+test('instantHref carries the span when the link knows it', () => {
+  assert.equal(instantHref('qnx regression', 1234.6, 'load_burst'), '#/t/qnx%20regression/instant?pick=at:1235&span=load_burst');
+  assert.equal(instantHref('t1', 10), '#/t/t1/instant?pick=at:10');
+});
+
+test('the victim caption and the end mark only claim what the scene shows', () => {
+  assert.equal(victimCaption(scene), 'MISSED ITS DEADLINE');
+  assert.equal(endWord(scene), 'done');
+  const met = { ...scene, instance: { ...scene.instance, durationNs: 300_000 } };
+  assert.equal(victimCaption(met), 'MET ITS DEADLINE');
+  const wait = { ...scene, span: { ...scene.span, name: null, budgetNs: null }, pick: { ...scene.pick, rule: 'ready-latency' as const } };
+  assert.equal(victimCaption(wait), 'WAITED FOR A CPU');
+  assert.equal(endWord(wait), 'waited');
+  const noBudget = { ...scene, span: { ...scene.span, budgetNs: null }, readyNs: 0, pick: { ...scene.pick, rule: 'at' as const } };
+  assert.equal(victimCaption(noBudget), null);
+  assert.equal(endWord(noBudget), 'ran');
+});
+
+test('limb ticks scale with the window: about 60 ticks and at most 12 labels', () => {
+  assert.deepEqual(limbTicks(scene), { step: 100_000, major: 500_000 });
+  for (const ns of [1_000_000, 100_000_000, 1_000_000_000]) {
+    const w = { ...scene, windowNs: [-ns * 0.08, ns * 1.08] as [number, number] };
+    const { step, major } = limbTicks(w);
+    const span = w.windowNs[1] - w.windowNs[0];
+    assert.ok(span / step <= 61, `${ns}: ${span / step} ticks`);
+    assert.ok(span / major <= 12.2, `${ns}: ${span / major} labels`);
+    assert.ok(span / step >= 20, `${ns}: too few ticks`);
+  }
+});

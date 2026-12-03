@@ -3,24 +3,29 @@ import { api, ApiError } from '../api.ts';
 import type { TraceSummary } from '../api.ts';
 import type { Async } from '../lib.tsx';
 import { ErrorBox, Glyph, Loading, ProvBadge, fmtInt, fmtNs, go } from '../lib.tsx';
+import { OrreryAssembly } from '../components/Orrery.tsx';
 
 export function Library({ traces, reload, readOnly, inBrowser }: { traces: Async<TraceSummary[]>; reload: () => void; readOnly: boolean; inBrowser: boolean }) {
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<ApiError | null>(null);
+  const [stage, setStage] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   const upload = async (file: File) => {
     setErr(null);
     setBusy(`Analyzing ${file.name}…`);
     try {
-      const rec = await api.upload(file.name, file);
+      setStage(inBrowser ? '' : null);
+      const rec = await api.upload(file.name, file, setStage);
       reload();
-      go(`/t/${encodeURIComponent(rec.id)}/overview`);
+      // in the browser build the engine says whether there is an instant to open; the server build opens the overview
+      go(`/t/${encodeURIComponent(rec.id)}/${rec.instant ? 'instant' : 'overview'}`);
     } catch (e) {
       setErr(e instanceof ApiError ? e : new ApiError(0, 'client', String(e)));
     } finally {
       setBusy(null);
+      setStage(null);
     }
   };
 
@@ -65,6 +70,10 @@ pnpm build:web && pnpm api     # http://127.0.0.1:8787`}</div>
         }}
         style={{ marginBottom: 16 }}
       >
+        {stage != null ? (
+          <OrreryAssembly stage={stage} />
+        ) : (
+          <>
         <h2>Drop a trace here</h2>
         <p className="muted" style={{ margin: '6px 0 14px' }}>
           Text from <span className="ledger">traceprinter -f trace.kev -o trace.txt</span>. Binary .kev files are rejected with instructions.
@@ -72,6 +81,8 @@ pnpm build:web && pnpm api     # http://127.0.0.1:8787`}</div>
         <button className="btn btn-primary" onClick={() => input.current?.click()} disabled={!!busy}>
           {busy ?? 'Choose file'}
         </button>
+          </>
+        )}
         <input ref={input} type="file" accept=".txt,.log,text/plain" hidden onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
         <div aria-live="polite" className="sr-only">{busy ?? ''}</div>
       </div>

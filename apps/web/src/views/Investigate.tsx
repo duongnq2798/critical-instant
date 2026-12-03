@@ -95,12 +95,12 @@ export function Investigate({ id, q, readOnly, inBrowser }: { id: string; q: URL
       )}
       {run.status === 'loading' && runId && <Loading label="Loading the run" />}
       {run.status === 'error' && <ErrorBox error={run.error} />}
-      {run.status === 'ready' && run.data && <RunView run={run.data} open={open} />}
+      {run.status === 'ready' && run.data && <RunView run={run.data} open={open} traceId={id} />}
     </div>
   );
 }
 
-function RunView({ run, open }: { run: InvestigationRun; open: (w: [number, number]) => void }) {
+function RunView({ run, open, traceId }: { run: InvestigationRun; open: (w: [number, number]) => void; traceId: string }) {
   const r = run.report;
   const count = (k: keyof typeof ICON) => r?.claims.filter((c) => c.verdict.status === k).length ?? 0;
   return (
@@ -149,7 +149,14 @@ function RunView({ run, open }: { run: InvestigationRun; open: (w: [number, numb
                     {c.verdict.status === 'contradicted' && <span className="claim-note">The trace says {actual(c)}</span>}
                     {c.verdict.status === 'unverifiable' && <span className="claim-note">Not checkable: {c.verdict.note}</span>}
                   </span>
-                  {w && <button className="btn btn-ghost claim-open" onClick={() => open(w)}>Open window</button>}
+                  {w && (
+                    <span className="claim-acts">
+                      <button className="btn btn-ghost claim-open" onClick={() => open(w)}>Open window</button>
+                      {c.verdict.status === 'verified' && (
+                        <a className="btn btn-ghost claim-open" href={`#/t/${encodeURIComponent(traceId)}/instant?pick=at:${Math.round(w[0])}`}>See it on the orrery</a>
+                      )}
+                    </span>
+                  )}
                 </li>
               );
             })}

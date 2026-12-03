@@ -1,8 +1,35 @@
 import { api } from '../api.ts';
-import type { Evidence, TraceSummary } from '../api.ts';
+import type { Evidence, InstantScene, TraceSummary } from '../api.ts';
 import type { Async } from '../lib.tsx';
 import { ErrorBox, Glyph, ProvBadge, Skeleton, fmtInt, fmtNs, useAsync } from '../lib.tsx';
 import { BudgetStrip } from '../components/BudgetStrip.tsx';
+import { Crank, Orrery, OrreryLedger, OrreryLegend, useInstantClock } from '../components/Orrery.tsx';
+
+/**
+ * The precomputed critical instant of the bundled QNX regression capture (apps/web/scripts/hero-scene.ts).
+ * Fetched at once, not after the trace list, so the hero's two-column layout is there from the first paint.
+ */
+function useHeroScene() {
+  return useAsync<InstantScene | null>(() => fetch(new URL('scenes/qnx-regression.json', document.baseURI)).then((r) => (r.ok ? r.json() : null)).catch(() => null), [])[0];
+}
+
+function HeroOrrery({ scene }: { scene: InstantScene }) {
+  const clock = useInstantClock(scene);
+  return (
+    <>
+      <div className="hero-ledger">
+        <OrreryLedger scene={scene} x={clock.x} />
+      </div>
+      <div className="hero-orrery">
+        <div className="orr-stage">
+          <Orrery scene={scene} x={clock.x} mode="hero" title="The critical instant of the QNX 8.0 regression capture" />
+        </div>
+        <Crank scene={scene} clock={clock} />
+        <OrreryLegend scene={scene} clock={clock} />
+      </div>
+    </>
+  );
+}
 
 /**
  * A first-visit path: four real stops in this trace, in the order a reviewer would ask.
@@ -52,24 +79,51 @@ export function Home({ traces }: { traces: Async<TraceSummary[]> }) {
   const top = a?.findings.find((f) => f.rule === 'timing-budget') ?? a?.findings[0];
   const span = a?.spans.find((s) => s.budgetNs);
   const unobserved = demo && demo.silentNs > 0.05 * demo.durationNs ? Math.round((100 * demo.silentNs) / demo.durationNs) : 0;
+  const heroScene = useHeroScene();
+  const scene = heroScene.status === 'ready' ? heroScene.data : null;
+  const showOrr = heroScene.status === 'loading' || !!scene;
 
   return (
-    <div className="page home" style={{ maxWidth: 1180 }}>
-      <section className="hero">
-        <h1 className="display">Which thread broke your deadline?</h1>
-        <p className="lead hero-lead">
-          Critical Instant reads QNX 8.0 kernel traces and shows every missed timing budget, the exact window it happened in, and the threads that held the CPUs instead.
-          Each answer links to the trace events behind it. It runs on your machine.
-        </p>
-        <div className="hero-actions">
-          {demo && (
-            <a className="btn btn-primary" href={`#/t/${encodeURIComponent(demo.id)}/overview`}>
-              {demo.provenance === 'live' ? 'Open the QNX 8.0 capture' : 'Open the demo trace'}
-            </a>
-          )}
-          <a className="btn" href="#/traces">Import a trace</a>
-          <a className="btn btn-ghost" href="#/capture">How it was captured</a>
+    <div className="page home" style={{ maxWidth: 1440 }}>
+      <section className={showOrr ? 'hero hero-orr' : 'hero'}>
+        <div className="hero-copy">
+          {showOrr && <div className="eyebrow">QNX 8.0 · kernel trace · regression build</div>}
+          <h1 className="display">Which thread broke your deadline?</h1>
+          <p className="lead hero-lead">
+            In real-time theory, the <em className="serif-i">critical instant</em> is the moment every higher-priority task arrives at once.
+            Critical Instant finds those moments in QNX 8.0 kernel traces and shows who held the CPUs, measured from the trace events, never guessed. It runs on your machine.
+          </p>
+          <div className="hero-actions">
+            {showOrr && <a className="btn btn-primary" href="#/t/qnx-regression/instant?base=qnx-baseline">Open this instant</a>}
+            {showOrr ? (
+              <a className="btn" href="#/t/qnx-regression/overview">Open the QNX 8.0 capture</a>
+            ) : (
+              demo && (
+                <a className="btn btn-primary" href={`#/t/${encodeURIComponent(demo.id)}/overview`}>
+                  {demo.provenance === 'live' ? 'Open the QNX 8.0 capture' : 'Open the demo trace'}
+                </a>
+              )
+            )}
+            <a className="btn" href="#/traces">Drop your own trace</a>
+            <a className="btn btn-ghost" href="#/capture">How it was captured</a>
+          </div>
         </div>
+        {showOrr &&
+          (scene ? (
+            <HeroOrrery scene={scene} />
+          ) : (
+            <>
+              {/* Holds the ledger's and the dial's space until the scene arrives (CLS 0). */}
+              <div className="hero-ledger" aria-hidden="true">
+                <Skeleton h={496} />
+              </div>
+              <div className="hero-orrery" aria-busy="true">
+                <div className="orr-stage">
+                  <Skeleton />
+                </div>
+              </div>
+            </>
+          ))}
       </section>
 
       <section className="scope" aria-labelledby="scope-title">

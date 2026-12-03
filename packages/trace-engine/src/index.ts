@@ -14,6 +14,8 @@ export { timelineWindow } from './timeline.ts';
 export type { TimelineData } from './timeline.ts';
 export { windowStats, resolveThread, spanInstances, threadStates, threadMetricsOf, overview, missContention, checkWindow, observedOverlap, threadStateTime, QueryError } from './query.ts';
 export type { QueryContext, WindowStats, WindowThreadRow, MissContention, Contender } from './query.ts';
+export { criticalInstant, parsePick } from './instant.ts';
+export type { InstantScene, InstantThread, InstantInterval, InstantPick, InstantRule, InstantOptions } from './instant.ts';
 export { verifyAssertion, ASSERTION_SCHEMA } from './verify.ts';
 export type { Assertion, Verdict, StateBucket } from './verify.ts';
 export { parseLiveBudgets, LiveParseError } from './live.ts';

@@ -1,4 +1,6 @@
 // Typed client for the Critical Instant API. Types mirror packages/trace-engine/src/types.ts.
+export type { InstantScene, InstantThread } from '../../../packages/trace-engine/src/instant.ts';
+import type { InstantScene } from '../../../packages/trace-engine/src/instant.ts';
 export type Provenance = 'synthetic' | 'imported' | 'live';
 export type Severity = 'critical' | 'warning' | 'info';
 
@@ -90,9 +92,19 @@ const http = {
   spans: (id: string) => req<SpanInstances>(`/api/traces/${encodeURIComponent(id)}/spans`),
   report: (id: string) => req<string>(`/api/traces/${encodeURIComponent(id)}/report.md`),
   compare: (base: string, candidate: string) => req<{ base: TraceSummary; candidate: TraceSummary; comparison: Comparison }>(`/api/compare?base=${encodeURIComponent(base)}&candidate=${encodeURIComponent(candidate)}`),
-  upload: (name: string, body: Blob | string) => req<TraceSummary>(`/api/traces?name=${encodeURIComponent(name)}`, { method: 'POST', body }),
+  /** instant: whether the trace has a critical instant (in-browser build only); onProgress hears the engine stages there. */
+  upload: (name: string, body: Blob | string, _onProgress?: (stage: string) => void) => req<TraceSummary & { instant?: boolean }>(`/api/traces?name=${encodeURIComponent(name)}`, { method: 'POST', body }),
   remove: (id: string) => req<{ deleted: string }>(`/api/traces/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   window: (id: string, from: number, to: number) => req<WindowStats>(`/api/traces/${encodeURIComponent(id)}/window?from=${Math.round(from)}&to=${Math.round(to)}`),
+  /** The critical instant of a trace (null when no thread ever waited for a CPU). pick: contention | longest | at:<ns>. */
+  instant: (id: string, o: { span?: string; pick?: string; base?: string } = {}) => {
+    const p = new URLSearchParams();
+    if (o.span) p.set('span', o.span);
+    if (o.pick) p.set('pick', o.pick);
+    if (o.base) p.set('base', o.base);
+    const qs = p.toString();
+    return req<InstantScene | null>(`/api/traces/${encodeURIComponent(id)}/instant${qs ? `?${qs}` : ''}`);
+  },
   investigations: () => req<{ items: RunSummary[] }>('/api/investigations').then((r) => r.items),
   investigation: (id: string) => req<InvestigationRun>(`/api/investigations/${encodeURIComponent(id)}`),
   investigate: (id: string, baseline?: string) =>
@@ -113,9 +125,13 @@ const inBrowser: typeof http = {
   spans: (id) => local('spans', id),
   report: (id) => local('report', id),
   compare: (base, candidate) => local('compare', base, candidate),
-  upload: (name, body) => local('upload', name, typeof body === 'string' ? new Blob([body]) : body),
+  upload: async (name, body, onProgress) => {
+    const { callWithProgress } = await import('./browser/client.ts');
+    return callWithProgress('upload', onProgress ?? (() => {}), name, typeof body === 'string' ? new Blob([body]) : body);
+  },
   remove: (id) => local('remove', id),
   window: (id, from, to) => local('window', id, from, to),
+  instant: (id, o = {}) => local('instant', id, o.span, o.pick, o.base),
   investigations: () => local<{ items: RunSummary[] }>('investigations').then((r) => r.items),
   investigation: (id) => local('investigation', id),
   investigate: () => local('investigate'),

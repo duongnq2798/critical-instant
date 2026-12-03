@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Finding } from '../api.ts';
 import { SevBadge, TraceText, fmtNs, go } from '../lib.tsx';
+import { instantHref } from './orreryGeom.ts';
 
 const RULE_LABEL: Record<string, string> = {
   'timing-budget': 'Timing budget',
@@ -46,9 +47,16 @@ export function FindingCard({ f, traceId, open: initial = false }: { f: Finding;
                     <span className="ledger muted" style={{ fontSize: 12 }}>
                       {fmtNs(e.start)}{e.end !== undefined ? ` to ${fmtNs(e.end)}` : ''}{e.value ? ` · ${e.value}` : ''}
                     </span>
-                    <button className="btn btn-ghost" style={{ height: 26, fontSize: 12 }} onClick={() => openWindow(e.start, e.end, e.thread)}>
-                      Open in timeline
-                    </button>
+                    <span className="evidence-acts">
+                      <button className="btn btn-ghost" style={{ height: 26, fontSize: 12 }} onClick={() => openWindow(e.start, e.end, e.thread)}>
+                        Open in timeline
+                      </button>
+                      {f.rule === 'timing-budget' && e.end !== undefined && (
+                        <a className="btn btn-ghost" style={{ height: 26, fontSize: 12 }} href={instantHref(traceId, e.start, typeof f.metrics?.span === 'string' ? f.metrics.span : undefined)}>
+                          Open this instant
+                        </a>
+                      )}
+                    </span>
                   </li>
                 ))}
               </ul>

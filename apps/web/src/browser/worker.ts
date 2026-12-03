@@ -3,7 +3,7 @@
 // questions as the HTTP API (apps/api/src/server.ts), so the views do not know which one they use.
 // Bundled traces come with analyses computed at build time by this same engine; a trace you add is
 // parsed and analyzed here, and never leaves the browser.
-import { analyzeTrace, compareAnalyses, parseTraceText, renderMarkdownReport, timelineWindow, windowStats, QueryError } from '../../../../packages/trace-engine/src/index.ts';
+import { analyzeTrace, compareAnalyses, parseTraceText, renderMarkdownReport, timelineWindow, windowStats, QueryError, criticalInstant, parsePick } from '../../../../packages/trace-engine/src/index.ts';
 import type { Analysis, Provenance, TraceModel } from '../../../../packages/trace-engine/src/index.ts';
 
 interface Rec { id: string; name: string; provenance: Provenance; createdAt: string; bytes: number; analysis: Analysis }
@@ -107,26 +107,42 @@ const ops: Record<string, (...a: never[]) => unknown> = {
       throw e;
     }
   },
+  instant: async (id: string, span: string | undefined, pick: string | undefined, baseId: string | undefined) => {
+    if (baseId && !records.has(baseId)) throw new Fail(404, 'not-found', `trace ${baseId} not found`);
+    const m = await model(id);
+    const baseline = baseId ? await model(baseId) : undefined;
+    try {
+      return criticalInstant(m, { span, pick: parsePick(pick), baseline });
+    } catch (e) {
+      if (e instanceof QueryError) throw new Fail(400, 'bad-span', e.message);
+      throw e;
+    }
+  },
   spans: async (id: string) => {
     const m = await model(id);
     const groups: Record<string, { name: string; thread: string; budgetNs: number | null; items: [number, number][] }> = {};
     for (const s of m.spans) (groups[`${s.name}|${s.key}`] ??= { name: s.name, thread: s.key, budgetNs: m.budgets.get(s.name) ?? null, items: [] }).items.push([s.start, s.duration]);
     return { start: m.start, end: m.end, groups: Object.values(groups), gaps: m.gaps.map((g) => [g.start, g.end]) };
   },
-  upload: async (name: string, file: Blob) => {
+  upload: async (name: string, file: Blob, progress: (stage: string) => void) => {
     if (file.size > 256 * 1048576) throw new Fail(413, 'too-large', 'Upload exceeds 256 MB');
     const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
     if (head.includes(0)) throw new Fail(415, 'binary', 'This looks like a binary .kev file. Convert it on the target or host with: traceprinter -f trace.kev -o trace.txt');
     const text = await file.text();
     const parsed = parseTraceText(text);
+    progress('parsed');
     if (parsed.events.length === 0) throw new Fail(422, 'no-events', 'No trace events found. Add traceprinter text output (convert .kev files with traceprinter first).');
     const { analysis, model: m } = analyzeTrace(parsed);
+    progress('model');
+    progress('spans');
+    const scene = criticalInstant(m);
+    progress('contention');
     const id = crypto.randomUUID();
     const r: Rec = { id, name: name.slice(0, 120), provenance: parsed.provenance, createdAt: new Date().toISOString(), bytes: file.size, analysis };
     records.set(id, r);
     uploaded.set(id, text);
     models.set(id, m);
-    return summary(r);
+    return { ...summary(r), instant: scene != null };
   },
   remove: (id: string) => {
     if (!uploaded.has(id)) throw new Fail(403, 'protected', 'Bundled traces cannot be removed');
@@ -153,7 +169,8 @@ self.onmessage = async (ev: MessageEvent<{ n: number; op: string; args: unknown[
     await init();
     const fn = ops[op];
     if (!fn) throw new Fail(404, 'not-found', `No operation ${op}`);
-    const result = await (fn as (...a: unknown[]) => unknown)(...args);
+    // every op gets a progress reporter as its last argument; only upload uses it
+    const result = await (fn as (...a: unknown[]) => unknown)(...args, (stage: string) => self.postMessage({ n, progress: stage }));
     self.postMessage({ n, ok: true, result });
   } catch (e) {
     const f = e instanceof Fail ? e : new Fail(500, 'internal', e instanceof Error ? e.message : String(e));

@@ -1,5 +1,7 @@
-import type { Analysis, Provenance, SpanInstances } from '../api.ts';
+import type { Analysis, InstantScene, Provenance, SpanInstances } from '../api.ts';
 import { fmtNs } from '../lib.tsx';
+import { drawOrrery } from './orreryCanvas.ts';
+import { shortName } from './orreryGeom.ts';
 
 /**
  * A 1200×630 PNG "evidence card" for posting a trace's verdict (chat, PR, issue).
@@ -15,6 +17,8 @@ export interface CardInput {
   analysis: Analysis;
   spans: SpanInstances | null;
   link: string;
+  /** The critical instant, drawn on the right; null or absent = full-width card. */
+  scene?: InstantScene | null;
 }
 
 const W = 1200;
@@ -22,6 +26,21 @@ const H = 630;
 const PAD = 64;
 
 const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+
+/** Break text into at most n lines of max px; the last line is cut with an ellipsis. */
+function wrap(ctx: CanvasRenderingContext2D, text: string, max: number, n: number): string[] {
+  const out: string[] = [];
+  let rest = text;
+  while (rest && out.length < n - 1 && ctx.measureText(rest).width > max) {
+    const words = rest.split(' ');
+    let i = 1;
+    while (i < words.length && ctx.measureText(words.slice(0, i + 1).join(' ')).width <= max) i++;
+    out.push(words.slice(0, i).join(' '));
+    rest = words.slice(i).join(' ');
+  }
+  if (rest) out.push(fit(ctx, rest, max));
+  return out;
+}
 
 /** Cut text to fit `max` px, ending with an ellipsis. */
 function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
@@ -46,6 +65,8 @@ export async function renderEvidenceCard(input: CardInput): Promise<HTMLCanvasEl
     synthetic: css('--synthetic', '#7a3ea6'),
     spanOk: css('--span-ok', '#1d8556'),
     spanOver: css('--span-over', '#c0392b'),
+    ready: css('--st-ready', '#b86e00'),
+    lineStrong: css('--line-strong', '#7f817a'),
   };
   const serif = "'Instrument Serif', Georgia, serif";
   const sans = "'Plex Sans', 'Segoe UI', system-ui, sans-serif";
@@ -66,6 +87,8 @@ export async function renderEvidenceCard(input: CardInput): Promise<HTMLCanvasEl
   ctx.fillRect(0, H - 10, W, 10);
 
   const a = input.analysis;
+  const ORR = input.scene ? 360 : 0; // width taken by the orrery column on the right
+  const RIGHT = W - PAD - ORR;
   const span = a.spans.find((s) => s.budgetNs) ?? a.spans[0];
   const timing = a.findings.find((f) => f.rule === 'timing-budget' && f.subjects[0] === span?.thread);
   const worstObserved = timing?.metrics?.worstObservedNs as number | undefined;
@@ -93,33 +116,36 @@ export async function renderEvidenceCard(input: CardInput): Promise<HTMLCanvasEl
     : (a.findings[0]?.title ?? 'No findings above thresholds.');
   ctx.font = `italic 400 32px ${serif}`;
   ctx.fillStyle = c.ink2;
-  ctx.fillText(fit(ctx, verdict, W - 2 * PAD), PAD, 182);
+  // the verdict wraps to a second line when the orrery takes the right column; everything below moves down
+  const lines = wrap(ctx, verdict, RIGHT - PAD, 2);
+  lines.forEach((l, i) => ctx.fillText(l, PAD, 182 + i * 36));
+  const dy = (lines.length - 1) * 36;
 
   // stats row
   const stats: { label: string; value: string; color?: string }[] = [];
   if (span?.budgetNs) stats.push({ label: 'Budget', value: fmtNs(span.budgetNs), color: c.warn });
   if (span) stats.push({ label: 'Runs', value: span.stats.count.toLocaleString('en-US') }, { label: 'p99', value: fmtNs(span.stats.p99) });
   if (span?.budgetNs) stats.push({ label: 'Misses', value: span.violations.toLocaleString('en-US'), color: span.violations ? c.crit : c.ink });
-  if (worstObserved) stats.push({ label: 'Worst observed miss', value: fmtNs(worstObserved), color: c.crit });
+  if (worstObserved) stats.push({ label: input.scene ? 'Worst observed' : 'Worst observed miss', value: fmtNs(worstObserved), color: c.crit });
   if (unobservedPct >= 5) stats.push({ label: 'Unobserved', value: `${unobservedPct}%` });
   if (!span) stats.push({ label: 'Health', value: `${a.healthScore}/100` }, { label: 'Findings', value: String(a.findings.length) });
   let sx = PAD;
-  const colW = (W - 2 * PAD) / Math.max(stats.length, 1);
+  const colW = (RIGHT - PAD) / Math.max(stats.length, 1);
   for (const s of stats) {
     ctx.font = `400 14px ${sans}`;
     ctx.fillStyle = c.muted;
-    ctx.fillText(s.label, sx, 236);
-    ctx.font = `500 28px ${mono}`;
+    ctx.fillText(fit(ctx, s.label, colW - 12), sx, 236 + dy);
+    ctx.font = `500 ${input.scene ? 21 : 28}px ${mono}`;
     ctx.fillStyle = s.color ?? c.ink;
-    ctx.fillText(fit(ctx, s.value, colW - 16), sx, 272);
+    ctx.fillText(fit(ctx, s.value, colW - (input.scene ? 8 : 16)), sx, 268 + dy);
     sx += colW;
   }
 
   // budget line, from the real span instances
-  const top = 304;
+  const top = 304 + dy;
   const bottom = 486;
   const left = PAD;
-  const right = W - PAD;
+  const right = RIGHT;
   ctx.fillStyle = css('--bg', '#f4f3ee');
   ctx.fillRect(left, top, right - left, bottom - top);
   ctx.strokeStyle = c.lineMajor;
@@ -180,7 +206,7 @@ export async function renderEvidenceCard(input: CardInput): Promise<HTMLCanvasEl
   ctx.font = `400 13px ${sans}`;
   ctx.fillStyle = c.muted;
   const legend = `${group ? `${group.name} on thread ${group.thread} · each bar is one run · red = over budget` : ''}${unobservedPct >= 5 ? ' · hatched = no event on any CPU (not observed)' : ''}`;
-  ctx.fillText(fit(ctx, legend, W - 2 * PAD), PAD, 508);
+  ctx.fillText(fit(ctx, legend, RIGHT - PAD), PAD, 508);
 
   // the next most important finding (the verdict line already states the budget one), and where to check it
   const rank = { critical: 0, warning: 1, info: 2 } as const;
@@ -193,11 +219,21 @@ export async function renderEvidenceCard(input: CardInput): Promise<HTMLCanvasEl
     ctx.fillText(tag, PAD, 552);
     const tw = ctx.measureText(tag + ' ').width;
     ctx.fillStyle = c.ink;
-    ctx.fillText(fit(ctx, `${next.title}${more > 0 ? `  (+${more} more findings)` : ''}`, W - 2 * PAD - tw), PAD + tw, 552);
+    ctx.fillText(fit(ctx, `${next.title}${more > 0 ? `  (+${more} more findings)` : ''}`, RIGHT - PAD - tw), PAD + tw, 552);
   }
   ctx.font = `400 13px ${mono}`;
   ctx.fillStyle = c.muted;
-  ctx.fillText(fit(ctx, `Computed from the ${input.provenance === 'synthetic' ? 'simulated' : 'kernel'} trace, not typed in · ${input.link}`, W - 2 * PAD), PAD, 588);
+  ctx.fillText(fit(ctx, `Computed from the ${input.provenance === 'synthetic' ? 'simulated' : 'kernel'} trace, not typed in · ${input.link}`, RIGHT - PAD), PAD, 588);
+  if (input.scene) {
+    const ox = W - PAD - ORR / 2 + 8;
+    drawOrrery(ctx, input.scene, ox, 400, ORR + 20, c);
+    ctx.font = `500 12px ${mono}`;
+    ctx.fillStyle = c.muted;
+    ctx.textAlign = 'center';
+    const who = shortName(input.scene.span.label);
+    ctx.fillText(fit(ctx, `WHO HELD THE CPUS WHILE ${who} WAITED`.toUpperCase(), ORR), ox, 606);
+    ctx.textAlign = 'left';
+  }
   return canvas;
 }
 
