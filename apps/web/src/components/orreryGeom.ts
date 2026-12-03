@@ -1,0 +1,243 @@
+// Pure geometry for the Orrery: radius = priority band, angle = layout only (stable hash, spread in its band),
+// limb = the instance in time, sky = every instance of the span. No DOM, no React: unit-tested in apps/web/test.
+import type { InstantInterval, InstantScene, InstantThread } from '../../../../packages/trace-engine/src/instant.ts';
+
+export const VIEW = 820;
+export const C = 410;
+export const RAD = { kernel: 84, app0: 150, appN: 236, idle: 282, limb: 310, sky0: 346, sky1: 396 };
+
+/** Point at radius r and angle deg (0° = 12 o'clock, clockwise). */
+export function pol(r: number, deg: number): [number, number] {
+  const t = (deg * Math.PI) / 180;
+  return [C + r * Math.sin(t), C - r * Math.cos(t)];
+}
+
+/** SVG path for a clockwise arc from a0 to a1 degrees; empty when a1 <= a0. */
+export function arcPath(r: number, a0: number, a1: number): string {
+  if (!(a1 > a0)) return '';
+  const b = Math.min(a1, a0 + 359.99);
+  const [x0, y0] = pol(r, a0);
+  const [x1, y1] = pol(r, b);
+  return `M${x0.toFixed(2)},${y0.toFixed(2)}A${r},${r} 0 ${b - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
+}
+
+export const shortName = (label: string) => label.replace(/\s*\[.*$/, '').split('/').pop()!.replace(/_/g, ' ');
+
+function hash(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  return h;
+}
+
+export interface Body {
+  key: string;
+  name: string;
+  prio: number | null;
+  idle: boolean;
+  kernel: boolean;
+  inBaseline: boolean | null;
+  r: number;
+  a: number;
+  victim: boolean;
+}
+export interface Band {
+  id: string;
+  label: string;
+  r: number;
+}
+
+const MIN_GAP = 34;
+
+export function layout(scene: InstantScene): { bodies: Body[]; bands: Band[] } {
+  const ts = scene.threads;
+  const kernel = ts.filter((t) => t.kernel && !t.idle);
+  const idle = ts.filter((t) => t.idle);
+  const app = ts.filter((t) => !t.kernel && !t.idle);
+  const prios = [...new Set(app.map((t) => t.prio ?? -1))].sort((p, q) => q - p);
+  const bands: Band[] = [];
+  const members = new Map<string, InstantThread[]>();
+  if (kernel.length) {
+    const ps = [...new Set(kernel.map((t) => t.prio ?? 0))].sort((p, q) => p - q);
+    bands.push({ id: 'kernel', label: ps.length > 1 ? `PRIO ${ps[0]}–${ps[ps.length - 1]}` : `PRIO ${ps[0]}`, r: RAD.kernel });
+    members.set('kernel', kernel);
+  }
+  prios.forEach((p, i) => {
+    const r = prios.length === 1 ? (RAD.app0 + RAD.appN) / 2 : RAD.app0 + ((RAD.appN - RAD.app0) * i) / (prios.length - 1);
+    bands.push({ id: `p${p}`, label: p < 0 ? 'PRIO ?' : `PRIO ${p}`, r });
+    members.set(`p${p}`, app.filter((t) => (t.prio ?? -1) === p));
+  });
+  if (idle.length) {
+    bands.push({ id: 'idle', label: 'IDLE', r: RAD.idle });
+    members.set('idle', idle);
+  }
+  const bodies: Body[] = [];
+  for (const band of bands) {
+    const list = [...members.get(band.id)!].sort((p, q) => hash(p.key) - hash(q.key));
+    const offset = hash(band.id) % 360;
+    list.forEach((t, i) =>
+      bodies.push({
+        key: t.key,
+        name: shortName(t.label),
+        prio: t.prio,
+        idle: t.idle,
+        kernel: t.kernel,
+        inBaseline: t.inBaseline,
+        r: band.r,
+        a: (offset + (i * 360) / list.length) % 360,
+        victim: t.key === scene.span.victim,
+      }),
+    );
+  }
+  // Bodies on neighbouring bands that sit too close: turn the whole outer band until they clear (layout only).
+  const sep = (p: Body, q: Body) => {
+    const [x1, y1] = pol(p.r, p.a);
+    const [x2, y2] = pol(q.r, q.a);
+    return Math.hypot(x1 - x2, y1 - y2);
+  };
+  for (let pass = 0; pass < 80; pass++) {
+    let moved = false;
+    for (const p of bodies)
+      for (const q of bodies) {
+        if (p === q || p.r >= q.r || sep(p, q) >= MIN_GAP) continue;
+        for (const o of bodies) if (o.r === q.r) o.a = (o.a + 4) % 360;
+        moved = true;
+      }
+    if (!moved) break;
+  }
+  return { bodies, bands };
+}
+
+/** The interval of thread t that contains time x, or null. */
+export function stateAt(t: InstantThread, x: number): InstantInterval | null {
+  let lo = 0;
+  let hi = t.iv.length - 1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1;
+    const iv = t.iv[m];
+    if (x < iv[0]) hi = m - 1;
+    else if (x >= iv[1]) lo = m + 1;
+    else return iv;
+  }
+  return null;
+}
+
+/** The thread RUNNING on cpu at time x, or null. */
+export function onCpu(scene: InstantScene, cpu: number, x: number): InstantThread | null {
+  for (const t of scene.threads) {
+    const iv = stateAt(t, x);
+    if (iv && iv[2] === 'RUNNING' && iv[3] === cpu) return t;
+  }
+  return null;
+}
+
+function victimReady(scene: InstantScene): [number, number][] {
+  const v = scene.threads.find((t) => t.key === scene.span.victim);
+  return (v?.iv ?? [])
+    .filter((i) => i[2] === 'READY')
+    .map((i) => [Math.max(i[0], 0), Math.min(i[1], scene.instance.durationNs)] as [number, number])
+    .filter(([a, b]) => b > a);
+}
+
+/** ns each ledger thread ran while the victim was READY inside the instance, up to time x. */
+export function ledgerAt(scene: InstantScene, x: number): Map<string, number> {
+  const out = new Map<string, number>();
+  const ready = victimReady(scene);
+  for (const row of scene.ledger) {
+    const t = scene.threads.find((q) => q.key === row.key);
+    if (!t) continue;
+    let ns = 0;
+    for (const [a, b0] of ready) {
+      const b = Math.min(b0, x);
+      if (b <= a) continue;
+      for (const iv of t.iv) {
+        if (iv[2] !== 'RUNNING') continue;
+        const lo = Math.max(a, iv[0]);
+        const hi = Math.min(b, iv[1]);
+        if (hi > lo) ns += hi - lo;
+      }
+    }
+    if (ns > 0) out.set(row.key, ns);
+  }
+  return out;
+}
+
+/** Degrees on the limb for a time relative to release (window start = 0°, window end = 360°). */
+export const timeAngle = (scene: InstantScene, ns: number) => ((ns - scene.windowNs[0]) / (scene.windowNs[1] - scene.windowNs[0])) * 360;
+
+const skyMax = (scene: InstantScene) => Math.max(30_000, ...scene.sky.map((s) => s[1]));
+const skyR = (scene: InstantScene, durUs: number) =>
+  RAD.sky0 + Math.min(1, Math.max(0, Math.log10(Math.max(durUs, 1) / 40) / Math.log10(skyMax(scene) / 40))) * (RAD.sky1 - RAD.sky0);
+/** Sky dot: angle = start in the capture, radius = log duration. */
+export const skyPoint = (scene: InstantScene, startUs: number, durUs: number) => pol(skyR(scene, durUs), ((startUs * 1000) / scene.trace.durationNs) * 360);
+export const skyBudgetRadius = (scene: InstantScene) => (scene.span.budgetNs ? skyR(scene, scene.span.budgetNs / 1000) : null);
+
+/** How many times slower than real time the window plays in playMs. */
+export const slowdown = (scene: InstantScene, playMs: number) => playMs / ((scene.windowNs[1] - scene.windowNs[0]) / 1e6);
+
+/** The middle of the longest stretch where the victim was READY and every CPU ran a non-idle thread at or above its priority. */
+export function peakTime(scene: InstantScene): number {
+  const vp = scene.span.prio ?? -Infinity;
+  const pts = new Set<number>();
+  for (const t of scene.threads) for (const iv of t.iv) {
+    pts.add(iv[0]);
+    pts.add(iv[1]);
+  }
+  const ps = [...pts].filter((p) => p >= 0 && p <= scene.instance.durationNs).sort((a, b) => a - b);
+  const v = scene.threads.find((t) => t.key === scene.span.victim)!;
+  let best: [number, number] | null = null;
+  let run: number | null = null;
+  for (let i = 0; i + 1 < ps.length; i++) {
+    const mid = (ps[i] + ps[i + 1]) / 2;
+    let held = stateAt(v, mid)?.[2] === 'READY';
+    for (let c = 0; held && c < scene.trace.cpus; c++) {
+      const t = onCpu(scene, c, mid);
+      held = !!t && !t.idle && (t.prio ?? -1) >= vp;
+    }
+    if (held) {
+      run ??= ps[i];
+      if (!best || ps[i + 1] - run > best[1] - best[0]) best = [run, ps[i + 1]];
+    } else run = null;
+  }
+  if (best) return (best[0] + best[1]) / 2;
+  const ready = victimReady(scene).sort((p, q) => q[1] - q[0] - (p[1] - p[0]))[0];
+  return ready ? (ready[0] + ready[1]) / 2 : 0;
+}
+
+const us = (ns: number) => (ns / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const STATE_WORDS: Record<string, string> = { RUNNING: 'running', READY: 'waiting for a CPU' };
+
+/** One sentence for screen readers: the time, the victim's state and what each CPU ran. */
+export function describe(scene: InstantScene, x: number): string {
+  const v = scene.threads.find((t) => t.key === scene.span.victim)!;
+  const st = stateAt(v, x)?.[2];
+  const cpus = Array.from({ length: scene.trace.cpus }, (_, c) => {
+    const t = onCpu(scene, c, x);
+    return `CPU ${c}: ${t ? shortName(t.label) : 'no thread recorded'}`;
+  });
+  const b = scene.span.budgetNs;
+  const phase = x < 0 ? 'before release' : x > scene.instance.durationNs ? 'after completion' : b != null && x > b ? 'over budget' : 'inside the cycle';
+  return `${us(x)} µs from release, ${phase}. ${shortName(v.label)} ${st ? STATE_WORDS[st] ?? st.toLowerCase() : 'not recorded'}. ${cpus.join('. ')}.`;
+}
+
+/** Keyboard steps for the crank: arrows 10 µs, PageUp/PageDown 100 µs, Home/End = release/completion. */
+export function crankStep(scene: InstantScene, x: number, key: string): number | null {
+  const clamp = (v: number) => Math.min(scene.windowNs[1], Math.max(scene.windowNs[0], v));
+  switch (key) {
+    case 'ArrowRight':
+    case 'ArrowUp':
+      return clamp(x + 10_000);
+    case 'ArrowLeft':
+    case 'ArrowDown':
+      return clamp(x - 10_000);
+    case 'PageUp':
+      return clamp(x + 100_000);
+    case 'PageDown':
+      return clamp(x - 100_000);
+    case 'Home':
+      return 0;
+    case 'End':
+      return scene.instance.durationNs;
+    default:
+      return null;
+  }
+}
