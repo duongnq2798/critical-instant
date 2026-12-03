@@ -16,6 +16,7 @@ jobs:
       - run: pnpm test
       - run: pnpm contrast
       - run: pnpm build:web
+      - run: node apps/web/scripts/bundle-size.ts
       - name: Timing regression gate demo (expected to fail on the synthetic regression)
         run: |
           node packages/cli/src/main.ts sample --out /tmp/traces
