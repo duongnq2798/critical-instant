@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { analyzeTrace, criticalInstant, parsePick, parseTraceText, QueryError } from '../src/index.ts';
+import { gapOverlap } from '../src/model.ts';
 import type { TraceModel } from '../src/index.ts';
 
 const load = (f: string) => analyzeTrace(parseTraceText(gunzipSync(readFileSync(new URL(`../../../examples/traces/${f}`, import.meta.url))).toString('utf8')));
@@ -88,4 +89,14 @@ test('threads that share a name are told apart by thread id in the pick text', (
   assert.ok(m, sc.pick.text);
   const names = m[1].split(', ');
   assert.equal(new Set(names).size, names.length, sc.pick.text);
+});
+
+test('an instance picked by time that overlaps unobserved time says so', () => {
+  const b = reg.model.budgets.get('control_cycle')!;
+  const gappy = reg.model.spans.find((s) => s.name === 'control_cycle' && s.duration > b && gapOverlap(reg.model, s.start, s.end) > 0)!;
+  const sc = criticalInstant(reg.model, { pick: { at: gappy.start } })!;
+  assert.equal(sc.instance.start, gappy.start);
+  assert.ok(sc.unobservedNs > 0);
+  assert.match(sc.pick.text, /no events on any CPU/);
+  assert.equal(criticalInstant(reg.model)!.unobservedNs, 0);
 });

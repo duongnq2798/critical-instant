@@ -35,6 +35,8 @@ export interface InstantScene {
   /** ns each thread ran (any CPU, idle included) while the victim was READY inside the instance; largest first. */
   ledger: { key: string; ns: number }[];
   readyNs: number;
+  /** ns of the instance with no events on any CPU (0 for every rule except 'at'). */
+  unobservedNs: number;
   /** Every instance of the span: [start µs from trace start, duration µs]. Empty for the fallback. */
   sky: [number, number][];
   /** Unobserved stretches: [start µs, end µs] from trace start. */
@@ -175,6 +177,8 @@ export function criticalInstant(model: TraceModel, opts: InstantOptions = {}): I
     text = `No span with a budget missed it in fully observed time, so this shows the longest wait for a CPU of the highest-priority thread that waited: ${shortName(victim)}.`;
   }
 
+  const unobserved = Math.round(gapOverlap(model, start, start + duration));
+  if (unobserved > 0) text += ` ${(unobserved / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })} µs of it had no events on any CPU, so the trace cannot say who ran then.`;
   const pad = rule === 'ready-latency' ? Math.max(150_000, (5_000_000 - duration) / 2) : Math.max(150_000, duration * 0.08);
   const from = start - pad;
   const to = start + duration + pad;
@@ -212,6 +216,7 @@ export function criticalInstant(model: TraceModel, opts: InstantOptions = {}): I
     threads,
     ledger: [...c.ns].map(([key, ns]) => ({ key, ns: Math.round(ns) })).sort((p, q) => q.ns - p.ns),
     readyNs: Math.round(c.ready),
+    unobservedNs: unobserved,
     sky: inst ? all.map((s) => [us(s.start - model.start), us(s.duration)] as [number, number]) : [],
     gaps: model.gaps.map((g) => [us(g.start - model.start), us(g.end - model.start)] as [number, number]),
     totals: { instances: all.length, misses: over.length, observedMisses: observed.length, sameContenders },

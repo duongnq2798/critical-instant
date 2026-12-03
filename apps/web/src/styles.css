@@ -504,3 +504,5 @@ td.num, th.num { text-align: right; font-family: var(--font-ledger); font-varian
 .skies figcaption .is-crit { color: var(--crit); }
 @media (max-width: 760px) { .skies-row { grid-template-columns: 1fr; } }
 .skies .orr-stage { max-width: 520px; }
+.claim-acts { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+@media (max-width: 640px) { .claim-acts { grid-column: 2; flex-direction: row; align-items: flex-start; } }
