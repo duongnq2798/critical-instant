@@ -9,7 +9,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "test": "node --test \"packages/*/test/*.test.ts\" \"apps/api/test/*.test.ts\"",
+    "test": "node --test \"packages/*/test/*.test.ts\" \"apps/api/test/*.test.ts\" \"apps/web/test/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
     "contrast": "node apps/web/scripts/contrast.ts",
     "samples": "node packages/cli/src/main.ts sample --out examples/traces",
