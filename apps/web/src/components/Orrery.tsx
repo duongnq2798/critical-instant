@@ -366,3 +366,33 @@ export function OrreryLegend({ scene, clock }: { scene: InstantScene; clock?: Cl
     </p>
   );
 }
+
+const ASSEMBLY = ['parsed', 'model', 'spans', 'contention'] as const;
+const ASSEMBLY_WORDS: Record<string, string> = {
+  parsed: 'Events parsed',
+  model: 'Threads and their states rebuilt',
+  spans: 'Probe spans measured against their budgets',
+  contention: 'Worked out who held the CPUs',
+};
+/** A dropped trace builds its orrery as the engine reports each real stage: hub, orbits, limb, arms. */
+export function OrreryAssembly({ stage }: { stage: string }) {
+  const n = ASSEMBLY.indexOf(stage as (typeof ASSEMBLY)[number]) + 1;
+  return (
+    <div className="orr-assembly-wrap">
+      <svg className="orr-assembly" viewBox={`0 0 ${VIEW} ${VIEW}`} aria-hidden="true">
+        <circle cx={C} cy={C} r={14} className="orr-asm-hub" style={{ opacity: n >= 1 ? 1 : 0.15 }} />
+        {[RAD.kernel, RAD.app0, (RAD.app0 + RAD.appN) / 2, RAD.appN, RAD.idle].map((r) => (
+          <circle key={r} cx={C} cy={C} r={r} className="orr-asm-orbit" style={{ opacity: n >= 2 ? 1 : 0 }} />
+        ))}
+        <circle cx={C} cy={C} r={RAD.limb} className="orr-asm-limb" style={{ opacity: n >= 3 ? 1 : 0 }} />
+        {[300, 40].map((a) => {
+          const [x, y] = pol(RAD.appN - 14, a);
+          return <line key={a} x1={C} y1={C} x2={x} y2={y} className="orr-asm-arm" style={{ opacity: n >= 4 ? 1 : 0 }} />;
+        })}
+      </svg>
+      <p className="orr-assembly-l" aria-live="polite">
+        {ASSEMBLY_WORDS[stage] ?? 'Reading the file'}
+      </p>
+    </div>
+  );
+}

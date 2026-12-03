@@ -92,7 +92,8 @@ const http = {
   spans: (id: string) => req<SpanInstances>(`/api/traces/${encodeURIComponent(id)}/spans`),
   report: (id: string) => req<string>(`/api/traces/${encodeURIComponent(id)}/report.md`),
   compare: (base: string, candidate: string) => req<{ base: TraceSummary; candidate: TraceSummary; comparison: Comparison }>(`/api/compare?base=${encodeURIComponent(base)}&candidate=${encodeURIComponent(candidate)}`),
-  upload: (name: string, body: Blob | string) => req<TraceSummary>(`/api/traces?name=${encodeURIComponent(name)}`, { method: 'POST', body }),
+  /** instant: whether the trace has a critical instant (in-browser build only); onProgress hears the engine stages there. */
+  upload: (name: string, body: Blob | string, _onProgress?: (stage: string) => void) => req<TraceSummary & { instant?: boolean }>(`/api/traces?name=${encodeURIComponent(name)}`, { method: 'POST', body }),
   remove: (id: string) => req<{ deleted: string }>(`/api/traces/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   window: (id: string, from: number, to: number) => req<WindowStats>(`/api/traces/${encodeURIComponent(id)}/window?from=${Math.round(from)}&to=${Math.round(to)}`),
   /** The critical instant of a trace (null when no thread ever waited for a CPU). pick: contention | longest | at:<ns>. */
@@ -124,7 +125,10 @@ const inBrowser: typeof http = {
   spans: (id) => local('spans', id),
   report: (id) => local('report', id),
   compare: (base, candidate) => local('compare', base, candidate),
-  upload: (name, body) => local('upload', name, typeof body === 'string' ? new Blob([body]) : body),
+  upload: async (name, body, onProgress) => {
+    const { callWithProgress } = await import('./browser/client.ts');
+    return callWithProgress('upload', onProgress ?? (() => {}), name, typeof body === 'string' ? new Blob([body]) : body);
+  },
   remove: (id) => local('remove', id),
   window: (id, from, to) => local('window', id, from, to),
   instant: (id, o = {}) => local('instant', id, o.span, o.pick, o.base),
