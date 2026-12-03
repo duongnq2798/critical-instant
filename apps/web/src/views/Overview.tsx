@@ -48,7 +48,8 @@ export function Overview({ id }: { id: string }) {
     setCardBusy(true);
     try {
       const link = `${location.origin}${location.pathname}#/t/${encodeURIComponent(id)}/overview`;
-      await downloadEvidenceCard({ id, name: t.data.name, provenance: t.data.provenance, durationNs: t.data.durationNs, silentNs: t.data.silentNs, analysis: a, spans: spans.status === 'ready' ? spans.data : null, link });
+      const scene = await api.instant(id).catch(() => null);
+      await downloadEvidenceCard({ id, name: t.data.name, provenance: t.data.provenance, durationNs: t.data.durationNs, silentNs: t.data.silentNs, analysis: a, spans: spans.status === 'ready' ? spans.data : null, link, scene });
     } finally {
       setCardBusy(false);
     }
