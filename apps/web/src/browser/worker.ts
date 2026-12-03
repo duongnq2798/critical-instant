@@ -3,7 +3,7 @@
 // questions as the HTTP API (apps/api/src/server.ts), so the views do not know which one they use.
 // Bundled traces come with analyses computed at build time by this same engine; a trace you add is
 // parsed and analyzed here, and never leaves the browser.
-import { analyzeTrace, compareAnalyses, parseTraceText, renderMarkdownReport, timelineWindow, windowStats, QueryError } from '../../../../packages/trace-engine/src/index.ts';
+import { analyzeTrace, compareAnalyses, parseTraceText, renderMarkdownReport, timelineWindow, windowStats, QueryError, criticalInstant, parsePick } from '../../../../packages/trace-engine/src/index.ts';
 import type { Analysis, Provenance, TraceModel } from '../../../../packages/trace-engine/src/index.ts';
 
 interface Rec { id: string; name: string; provenance: Provenance; createdAt: string; bytes: number; analysis: Analysis }
@@ -104,6 +104,17 @@ const ops: Record<string, (...a: never[]) => unknown> = {
       return windowStats(await model(id), from, to);
     } catch (e) {
       if (e instanceof QueryError) throw new Fail(400, 'bad-range', e.message);
+      throw e;
+    }
+  },
+  instant: async (id: string, span: string | undefined, pick: string | undefined, baseId: string | undefined) => {
+    if (baseId && !records.has(baseId)) throw new Fail(404, 'not-found', `trace ${baseId} not found`);
+    const m = await model(id);
+    const baseline = baseId ? await model(baseId) : undefined;
+    try {
+      return criticalInstant(m, { span, pick: parsePick(pick), baseline });
+    } catch (e) {
+      if (e instanceof QueryError) throw new Fail(400, 'bad-span', e.message);
       throw e;
     }
   },

@@ -162,3 +162,20 @@ test('I4: live investigation needs the client header and runs one at a time', as
     assert.equal(again.status, 200, 'the lock is released after a run');
   });
 });
+
+test('instant endpoint: scene for the real capture, pick=longest, bad span is 400, bad base is 404', async () => {
+  await withApp({}, async (base) => {
+    const r = await fetch(`${base}/api/traces/qnx-regression/instant?base=qnx-baseline`);
+    assert.equal(r.status, 200);
+    const sc = await r.json();
+    assert.equal(sc.span.victim, '794651:3');
+    assert.equal(sc.pick.rule, 'contention');
+    assert.ok(sc.threads.some((t: { key: string; inBaseline: boolean | null }) => t.key === '794651:4' && t.inBaseline === false));
+    const longest = await (await fetch(`${base}/api/traces/qnx-regression/instant?pick=longest`)).json();
+    assert.equal(longest.pick.rule, 'longest');
+    const bad = await fetch(`${base}/api/traces/qnx-regression/instant?span=nope`);
+    assert.equal(bad.status, 400);
+    assert.match(JSON.stringify(await bad.json()), /control_cycle/);
+    assert.equal((await fetch(`${base}/api/traces/qnx-regression/instant?base=nope`)).status, 404);
+  });
+});
