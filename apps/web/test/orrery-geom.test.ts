@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { arcPath, crankStep, describe, layout, ledgerAt, onCpu, peakTime, pol, shortName, slowdown, stateAt, timeAngle } from '../src/components/orreryGeom.ts';
+import { arcPath, crankStep, describe, endWord, instantHref, layout, ledgerAt, limbTicks, onCpu, peakTime, pol, shortName, slowdown, stateAt, timeAngle, victimCaption } from '../src/components/orreryGeom.ts';
 import type { InstantScene } from '../../../packages/trace-engine/src/instant.ts';
 
 const scene: InstantScene = JSON.parse(readFileSync(new URL('../public/scenes/qnx-regression.json', import.meta.url), 'utf8'));
@@ -104,5 +104,35 @@ test('kernel bodies sit between the outer sectors and away from the ring labels,
   for (const k of bodies.filter((b) => b.kernel && !b.idle)) {
     for (const o of outer) assert.ok(off(k.a, o.a) >= 15, `${k.key} at ${k.a} vs ${o.key} at ${o.a}`);
     assert.ok(off(k.a, labelAngle) >= 15, `${k.key} at ${k.a} vs labels at ${labelAngle}`);
+  }
+});
+
+test('instantHref carries the span when the link knows it', () => {
+  assert.equal(instantHref('qnx regression', 1234.6, 'load_burst'), '#/t/qnx%20regression/instant?pick=at:1235&span=load_burst');
+  assert.equal(instantHref('t1', 10), '#/t/t1/instant?pick=at:10');
+});
+
+test('the victim caption and the end mark only claim what the scene shows', () => {
+  assert.equal(victimCaption(scene), 'MISSED ITS DEADLINE');
+  assert.equal(endWord(scene), 'done');
+  const met = { ...scene, instance: { ...scene.instance, durationNs: 300_000 } };
+  assert.equal(victimCaption(met), 'MET ITS DEADLINE');
+  const wait = { ...scene, span: { ...scene.span, name: null, budgetNs: null }, pick: { ...scene.pick, rule: 'ready-latency' as const } };
+  assert.equal(victimCaption(wait), 'WAITED FOR A CPU');
+  assert.equal(endWord(wait), 'waited');
+  const noBudget = { ...scene, span: { ...scene.span, budgetNs: null }, readyNs: 0, pick: { ...scene.pick, rule: 'at' as const } };
+  assert.equal(victimCaption(noBudget), null);
+  assert.equal(endWord(noBudget), 'ran');
+});
+
+test('limb ticks scale with the window: about 60 ticks and at most 12 labels', () => {
+  assert.deepEqual(limbTicks(scene), { step: 100_000, major: 500_000 });
+  for (const ns of [1_000_000, 100_000_000, 1_000_000_000]) {
+    const w = { ...scene, windowNs: [-ns * 0.08, ns * 1.08] as [number, number] };
+    const { step, major } = limbTicks(w);
+    const span = w.windowNs[1] - w.windowNs[0];
+    assert.ok(span / step <= 61, `${ns}: ${span / step} ticks`);
+    assert.ok(span / major <= 12.2, `${ns}: ${span / major} labels`);
+    assert.ok(span / step >= 20, `${ns}: too few ticks`);
   }
 });

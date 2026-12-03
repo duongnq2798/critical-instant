@@ -240,3 +240,25 @@ export function crankStep(scene: InstantScene, x: number, key: string): number |
       return null;
   }
 }
+
+/** Link to the Instant view at an absolute time; with the span when the caller knows it. */
+export const instantHref = (traceId: string, at: number, span?: string) =>
+  `#/t/${encodeURIComponent(traceId)}/instant?pick=at:${Math.round(at)}${span ? `&span=${encodeURIComponent(span)}` : ''}`;
+
+/** The caption under the victim: only what the scene shows (null when it neither missed, met, nor waited). */
+export function victimCaption(scene: InstantScene): string | null {
+  const b = scene.span.budgetNs;
+  if (b != null) return scene.instance.durationNs > b ? 'MISSED ITS DEADLINE' : 'MET ITS DEADLINE';
+  return scene.readyNs > 0 ? 'WAITED FOR A CPU' : null;
+}
+
+/** The word on the end mark: a fallback instance is a wait, a budgeted run is done, any other run ran. */
+export const endWord = (scene: InstantScene) => (scene.pick.rule === 'ready-latency' ? 'waited' : scene.span.budgetNs != null ? 'done' : 'ran');
+
+/** Limb tick step on a 1-2-5 ladder (about 60 ticks over the window) and a labelled tick every 5 steps. */
+export function limbTicks(scene: InstantScene): { step: number; major: number } {
+  const raw = (scene.windowNs[1] - scene.windowNs[0]) / 60;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw)!;
+  return { step, major: step * 5 };
+}

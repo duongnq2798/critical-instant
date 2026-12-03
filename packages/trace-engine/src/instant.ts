@@ -95,21 +95,30 @@ function appContenders(model: TraceModel, keys: Iterable<string>, vprio: number 
     .sort();
 }
 
-/** The budgeted span with the most misses (ties: name order), or null. */
+/** The budgeted span with the most fully observed misses, then the most misses (ties: name order), or null. */
 function defaultSpan(model: TraceModel): string | null {
-  let best: { name: string; n: number } | null = null;
+  let best: { name: string; obs: number; n: number } | null = null;
   for (const [name, budget] of model.budgets) {
-    const n = model.spans.filter((s) => s.name === name && s.duration > budget).length;
-    if (n > 0 && (!best || n > best.n || (n === best.n && name < best.name))) best = { name, n };
+    const over = model.spans.filter((s) => s.name === name && s.duration > budget);
+    const n = over.length;
+    if (!n) continue;
+    const obs = over.filter((s) => gapOverlap(model, s.start, s.end) === 0).length;
+    if (!best || obs > best.obs || (obs === best.obs && (n > best.n || (n === best.n && name < best.name)))) best = { name, obs, n };
   }
   return best?.name ?? null;
 }
+
+const ms = (ns: number) => (ns / 1e6).toLocaleString('en-US', { maximumFractionDigits: 3 });
+/** ns from time t to the nearest edge of run s (0 when t is inside it). */
+const edge = (s: SpanInstance, t: number) => (t < s.start ? s.start - t : t >= s.end ? t - s.end : 0);
 
 export function criticalInstant(model: TraceModel, opts: InstantOptions = {}): InstantScene | null {
   const pick = opts.pick ?? 'contention';
   const names = [...new Set(model.spans.map((s) => s.name))];
   if (opts.span && !names.includes(opts.span)) throw new QueryError(`no span named "${opts.span}"; spans: ${names.join(', ') || 'none'}`);
-  const spanName = opts.span ?? defaultSpan(model);
+  const at = typeof pick === 'object' ? pick.at : null;
+  // With no span named and no miss to show, a chosen time picks the span that has a run there.
+  const spanName = opts.span ?? defaultSpan(model) ?? (at != null ? model.spans.find((s) => s.start <= at && at < s.end)?.name ?? null : null);
   const all = spanName ? model.spans.filter((s) => s.name === spanName) : [];
   const budget = spanName ? model.budgets.get(spanName) ?? null : null;
   const over = budget == null ? [] : all.filter((s) => s.duration > budget);
@@ -121,10 +130,22 @@ export function criticalInstant(model: TraceModel, opts: InstantOptions = {}): I
   let text = '';
   let sameContenders = 0;
 
-  if (typeof pick === 'object' && all.length) {
+  if (at != null && all.length) {
     rule = 'at';
-    inst = all.find((s) => s.start <= pick.at && pick.at < s.end) ?? all.reduce((p, q) => (Math.abs(q.start - pick.at) < Math.abs(p.start - pick.at) ? q : p));
-    text = `The instance of ${spanName} at the chosen time.`;
+    inst = all.reduce((p, q) => (edge(q, at) < edge(p, at) ? q : p));
+    const d = edge(inst, at);
+    text = !d
+      ? `The instance of ${spanName} at the chosen time.`
+      : `No run of ${spanName} contains the chosen time; this is the nearest, which ${at < inst.start ? `starts ${ms(d)} ms after it` : `ended ${ms(d)} ms before it`}.`;
+  } else if (all.length && !observed.length && (opts.span || pick === 'longest')) {
+    // A named span with no fully observed miss keeps its span and its sky: its longest fully observed run.
+    const pool = all.filter((s) => gapOverlap(model, s.start, s.end) === 0);
+    rule = 'longest';
+    inst = (pool.length ? pool : all).reduce((p, q) => (q.duration > p.duration ? q : p));
+    text =
+      budget == null
+        ? `${spanName} has no budget; this is its longest fully observed run.`
+        : `No run of ${spanName} missed its ${(budget / 1000).toLocaleString('en-US')} µs budget in fully observed time; this is its longest fully observed run.`;
   } else if (observed.length) {
     const vt = model.threads.get(observed[0].key)!;
     if (pick === 'longest') {
@@ -140,11 +161,13 @@ export function criticalInstant(model: TraceModel, opts: InstantOptions = {}): I
       const top = scored[0];
       inst = top.s;
       count = top.app.length;
-      sameContenders = scored.filter((r) => top.app.every((k) => r.app.includes(k))).length;
+      sameContenders = count ? scored.filter((r) => top.app.every((k) => r.app.includes(k))).length : 0;
       const short = top.app.map((k) => shortName(model.threads.get(k)!));
       // Two threads of one process share a name: add the thread id so the list names each one.
       const who = top.app.map((k, i) => (short.filter((n) => n === short[i]).length > 1 ? `${short[i]} ${model.threads.get(k)!.tid}` : short[i])).sort().join(', ');
-      text = `The fully observed miss in which the most application threads at or above ${shortName(vt)}'s priority ran while it waited for a CPU: ${count}${count ? ` (${who})` : ''}. ${sameContenders} of ${observed.length} fully observed misses had all of them.`;
+      text = count
+        ? `The fully observed miss in which the most application threads at or above ${shortName(vt)}'s priority ran while it waited for a CPU: ${count} (${who}). ${sameContenders} of ${observed.length} fully observed misses had all of them.`
+        : `No application thread at or above ${shortName(vt)}'s priority ran while it waited for a CPU in any of the ${observed.length} fully observed misses; this is the one with the longest wait.`;
     }
   }
 
@@ -174,7 +197,7 @@ export function criticalInstant(model: TraceModel, opts: InstantOptions = {}): I
     duration = found.e - found.s;
     rule = 'ready-latency';
     count = 0;
-    text = `No span with a budget missed it in fully observed time, so this shows the longest wait for a CPU of the highest-priority thread that waited: ${shortName(victim)}.`;
+    text = `${at != null ? 'No probe span has a run at the chosen time, so the time was not used. ' : ''}No span with a budget missed it in fully observed time, so this shows the longest wait for a CPU of the highest-priority thread that waited: ${shortName(victim)}.`;
   }
 
   const unobserved = Math.round(gapOverlap(model, start, start + duration));

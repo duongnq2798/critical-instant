@@ -334,7 +334,7 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
               : 'Profile the code path between the probe markers.',
         'Re-run with `instant compare` against a known-good baseline to confirm when this appeared.',
       ],
-      metrics: { budgetNs: sm.budgetNs, violations: sm.violations, worstNs: wAll.duration, worstObservedNs: w.duration, p99Ns: sm.stats.p99, readyInWorstNs: readyInWorst, missesInGaps: inGap },
+      metrics: { span: sm.name, budgetNs: sm.budgetNs, violations: sm.violations, worstNs: wAll.duration, worstObservedNs: w.duration, p99Ns: sm.stats.p99, readyInWorstNs: readyInWorst, missesInGaps: inGap },
     });
   }
 

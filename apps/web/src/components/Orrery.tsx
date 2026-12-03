@@ -4,7 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { InstantScene } from '../api.ts';
 import { fmtInt } from '../lib.tsx';
-import { C, RAD, VIEW, arcPath, crankStep, describe, layout, ledgerAt, onCpu, peakTime, pol, shortName, skyBudgetRadius, skyPoint, slowdown, stateAt, timeAngle } from './orreryGeom.ts';
+import { C, RAD, VIEW, arcPath, crankStep, describe, endWord, layout, limbTicks, ledgerAt, onCpu, peakTime, pol, shortName, skyBudgetRadius, skyPoint, slowdown, stateAt, timeAngle, victimCaption } from './orreryGeom.ts';
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const us = (ns: number) => (ns / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -87,9 +87,7 @@ const Sky = memo(function Sky({ scene }: { scene: InstantScene }) {
 
 const Limb = memo(function Limb({ scene }: { scene: InstantScene }) {
   const [w0, w1] = scene.windowNs;
-  const span = w1 - w0;
-  const step = span > 6_000_000 ? 500_000 : span > 1_500_000 ? 100_000 : 50_000;
-  const major = step * 5;
+  const { step, major } = limbTicks(scene);
   const ticks: ReactElement[] = [];
   for (let ns = Math.ceil(w0 / step) * step; ns <= w1; ns += step) {
     const maj = ns % major === 0;
@@ -126,7 +124,7 @@ const Limb = memo(function Limb({ scene }: { scene: InstantScene }) {
       <circle cx={C} cy={C} r={RAD.limb - 14} className="orr-limb-in" />
       {ticks}
       {scene.span.budgetNs != null && mark(scene.span.budgetNs, 'orr-mark-budget', `budget ${us(scene.span.budgetNs)} µs`)}
-      {mark(scene.instance.durationNs, 'orr-mark-done', `${scene.span.budgetNs != null ? 'done' : 'ran'} · ${us(scene.instance.durationNs)} µs`)}
+      {mark(scene.instance.durationNs, 'orr-mark-done', `${endWord(scene)} · ${us(scene.instance.durationNs)} µs`)}
     </g>
   );
 });
@@ -168,7 +166,7 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
   const victim = scene.threads.find((t) => t.key === scene.span.victim)!;
   const timed = mode !== 'sky';
   const rec = victim.iv.filter((i) => i[2] === 'RUNNING' || i[2] === 'READY');
-  const missed = scene.span.budgetNs != null && scene.instance.durationNs > scene.span.budgetNs;
+  const caption = victimCaption(scene);
   const [hx0, hy0] = pol(RAD.limb - 18, timeAngle(scene, x));
   const [hx1, hy1] = pol(RAD.limb + 18, timeAngle(scene, x));
   // Three layers, so a frame repaints only what moved: the sky and the limb never change (underneath, rasterised
@@ -243,9 +241,9 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
                 NEW IN THIS BUILD
               </text>
             )}
-            {b.victim && (
+            {b.victim && caption && (
               <text x={b.victim ? px : lx} y={capY} textAnchor={anchor} className="orr-mono-s orr-halo-text">
-                {missed ? 'MISSED ITS DEADLINE' : 'WAITED FOR A CPU'}
+                {caption}
               </text>
             )}
           </g>
@@ -278,18 +276,21 @@ export function Crank({ scene, clock }: { scene: InstantScene; clock: Clock }) {
   const v = scene.threads.find((t) => t.key === scene.span.victim)!;
   const st = stateAt(v, clock.x)?.[2];
   const b = scene.span.budgetNs;
-  const phase = clock.x < 0 ? 'before release' : clock.x > scene.instance.durationNs ? 'done' : b != null && clock.x > b ? 'over budget' : b != null ? 'inside budget' : 'waiting';
-  // Screen readers hear the state at most once a second, and always the last position.
+  const end = endWord(scene);
+  const phase = clock.x < 0 ? 'before release' : clock.x > scene.instance.durationNs ? end : b != null && clock.x > b ? 'over budget' : b != null ? 'inside budget' : end === 'waited' ? 'waiting' : 'running';
+  // Screen readers hear the state only when the reader moves the crank (or pauses), at most once a second and
+  // always the last position. While it plays by itself the region stays quiet, so the page does not talk forever.
   const [said, setSaid] = useState('');
   const lastSaid = useRef(0);
   useEffect(() => {
+    if (clock.playing) return;
     const wait = Math.max(0, 1000 - (performance.now() - lastSaid.current));
     const id = setTimeout(() => {
       lastSaid.current = performance.now();
       setSaid(describe(scene, clock.x));
     }, wait);
     return () => clearTimeout(id);
-  }, [scene, clock.x]);
+  }, [scene, clock.x, clock.playing]);
   const [w0, w1] = scene.windowNs;
   return (
     <div className="orr-crank">

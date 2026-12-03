@@ -3,7 +3,7 @@
 import type { PointerEvent } from 'react';
 import type { InstantScene } from '../api.ts';
 import type { Clock } from './Orrery.tsx';
-import { shortName } from './orreryGeom.ts';
+import { endWord, shortName } from './orreryGeom.ts';
 
 const W = 1000;
 const LANE = 24;
@@ -83,7 +83,7 @@ export function CpuStrip({ scene, clock }: { scene: InstantScene; clock: Clock }
         </text>
       )}
       <text x={X(scene.instance.durationNs)} y={H - 4} className="cs-label is-crit" textAnchor="middle">
-        done
+        {endWord(scene)}
       </text>
     </svg>
   );

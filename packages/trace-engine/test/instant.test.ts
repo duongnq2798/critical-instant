@@ -100,3 +100,81 @@ test('an instance picked by time that overlaps unobserved time says so', () => {
   assert.match(sc.pick.text, /no events on any CPU/);
   assert.equal(criticalInstant(reg.model)!.unobservedNs, 0);
 });
+
+const synBase = analyzeTrace(parseTraceText(readFileSync(new URL('../../../examples/traces/synthetic-baseline.txt', import.meta.url), 'utf8')));
+
+test('a named span with no fully observed miss keeps its span and its whole sky (longest fully observed run)', () => {
+  const sc = criticalInstant(synBase.model, { span: 'control_cycle' })!;
+  assert.equal(sc.span.name, 'control_cycle');
+  assert.equal(sc.span.budgetNs, 400_000);
+  assert.equal(sc.pick.rule, 'longest');
+  assert.equal(sc.sky.length, sc.totals.instances);
+  assert.equal(sc.totals.misses, 0);
+  const longest = synBase.model.spans.filter((s) => s.name === 'control_cycle').reduce((p, q) => (q.duration > p.duration ? q : p));
+  near(sc.instance.durationNs, longest.duration, 1, 'longest run');
+  assert.match(sc.pick.text, /No run of control_cycle missed its 400 µs budget in fully observed time/);
+  assert.doesNotMatch(sc.pick.text, /No span with a budget/);
+});
+
+test('a named span without a budget shows its longest fully observed run and says it has no budget', () => {
+  const name = [...new Set(reg.model.spans.map((s) => s.name))].find((n) => !reg.model.budgets.has(n))!;
+  assert.ok(name, 'the capture has a span without a budget');
+  const sc = criticalInstant(reg.model, { span: name })!;
+  assert.equal(sc.span.name, name);
+  assert.equal(sc.span.budgetNs, null);
+  assert.equal(sc.sky.length, reg.model.spans.filter((s) => s.name === name).length);
+  assert.match(sc.pick.text, new RegExp(`${name} has no budget`));
+  assert.doesNotMatch(sc.pick.text, /No span with a budget/);
+});
+
+test('the default span is one with fully observed misses, ahead of one whose misses are all unobserved', () => {
+  // control_cycle keeps only runs that overlap unobserved time (all its misses unobserved); load gets a budget
+  // that only its longest fully observed run misses
+  const load = [...new Set(reg.model.spans.map((s) => s.name))].find((n) => !reg.model.budgets.has(n))!;
+  const loads = reg.model.spans.filter((s) => s.name === load);
+  const obs = loads.filter((s) => gapOverlap(reg.model, s.start, s.end) === 0).sort((p, q) => q.duration - p.duration);
+  const budget = obs[0].duration - 1;
+  const spans = reg.model.spans.filter((s) => s.name !== 'control_cycle' || gapOverlap(reg.model, s.start, s.end) > 0);
+  const m: TraceModel = { ...reg.model, spans, budgets: new Map([['control_cycle', 400_000], [load, budget]]) };
+  const ccMiss = spans.filter((s) => s.name === 'control_cycle' && s.duration > 400_000).length;
+  const loadMiss = loads.filter((s) => s.duration > budget).length;
+  assert.ok(ccMiss > loadMiss && loadMiss >= 1, `setup: control_cycle ${ccMiss} misses (all unobserved) vs ${load} ${loadMiss}`);
+  const sc = criticalInstant(m)!;
+  assert.equal(sc.span.name, load);
+  assert.equal(sc.pick.rule, 'contention');
+});
+
+test('pick=at outside every instance names the nearest one and how far it is', () => {
+  const sc = criticalInstant(reg.model, { pick: { at: reg.model.start } })!;
+  assert.equal(sc.pick.rule, 'at');
+  assert.doesNotMatch(sc.pick.text, /at the chosen time\./);
+  assert.match(sc.pick.text, /No run of control_cycle contains the chosen time; this is the nearest, which starts [\d,.]+ ms after it\./);
+  // nearest by edge distance: a time just after an instance ends resolves to that instance, not the next one
+  const cc = reg.model.spans.filter((s) => s.name === 'control_cycle').sort((p, q) => p.start - q.start);
+  const i = cc.findIndex((s, k) => k + 1 < cc.length && cc[k + 1].start - s.end > 1_000_000);
+  const after = criticalInstant(reg.model, { pick: { at: cc[i].end + 10_000 } })!;
+  assert.equal(after.instance.start, cc[i].start);
+  assert.match(after.pick.text, /which ended [\d,.]+ ms before it\./);
+});
+
+test('pick=at with no budget miss anywhere still uses the time when a span covers it', () => {
+  const run = synBase.model.spans.find((s) => s.name === 'control_cycle')!;
+  const sc = criticalInstant(synBase.model, { pick: { at: run.start + 1 } })!;
+  assert.equal(sc.pick.rule, 'at');
+  assert.equal(sc.span.name, 'control_cycle');
+  assert.equal(sc.instance.start, run.start);
+});
+
+test('no contender at or above the victim priority: the text says so instead of "0 … had all of them"', () => {
+  const threads = new Map([...reg.model.threads].map(([k, t]) => [k, k === '794651:3' ? { ...t, prio: 255 } : t]));
+  const sc = criticalInstant({ ...reg.model, threads })!;
+  assert.equal(sc.pick.count, 0);
+  assert.equal(sc.totals.sameContenders, 0);
+  assert.doesNotMatch(sc.pick.text, /had all of them/);
+  assert.match(sc.pick.text, /No application thread at or above control's priority ran while it waited/);
+});
+
+test('a timing-budget finding names its span, so its links can open that span', () => {
+  const f = reg.analysis.findings.find((x) => x.rule === 'timing-budget')!;
+  assert.equal(f.metrics.span, 'control_cycle');
+});

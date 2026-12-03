@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Finding } from '../api.ts';
 import { SevBadge, TraceText, fmtNs, go } from '../lib.tsx';
+import { instantHref } from './orreryGeom.ts';
 
 const RULE_LABEL: Record<string, string> = {
   'timing-budget': 'Timing budget',
@@ -51,7 +52,7 @@ export function FindingCard({ f, traceId, open: initial = false }: { f: Finding;
                         Open in timeline
                       </button>
                       {f.rule === 'timing-budget' && e.end !== undefined && (
-                        <a className="btn btn-ghost" style={{ height: 26, fontSize: 12 }} href={`#/t/${encodeURIComponent(traceId)}/instant?pick=at:${Math.round(e.start)}`}>
+                        <a className="btn btn-ghost" style={{ height: 26, fontSize: 12 }} href={instantHref(traceId, e.start, typeof f.metrics?.span === 'string' ? f.metrics.span : undefined)}>
                           Open this instant
                         </a>
                       )}

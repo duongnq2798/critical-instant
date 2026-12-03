@@ -22,6 +22,10 @@ const visit = (file: string) => {
   }
 };
 entry.forEach(visit);
+if (seen.size === 0) {
+  console.error(`no entry script found in ${join(dist, 'index.html')}: the gate would pass on nothing`);
+  process.exit(1);
+}
 const kb = total / 1024;
 console.log(`first-load JS: ${kb.toFixed(1)} kB gzip across ${seen.size} file(s) (budget ${BUDGET_KB} kB)`);
 if (kb > BUDGET_KB) {
