@@ -21,7 +21,8 @@ export function arcPath(r: number, a0: number, a1: number): string {
   return `M${x0.toFixed(2)},${y0.toFixed(2)}A${r},${r} 0 ${b - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
 }
 
-export const shortName = (label: string) => label.replace(/\s*\[.*$/, '').split('/').pop()!.replace(/_/g, ' ');
+/** The thread name as recorded, without the process path or the [pid:tid] suffix. */
+export const shortName = (label: string) => label.replace(/\s*\[.*$/, '').split('/').pop()!;
 
 function hash(s: string): number {
   let h = 0x811c9dc5;
@@ -57,7 +58,7 @@ export function layout(scene: InstantScene): { bodies: Body[]; bands: Band[]; la
   const members = new Map<string, InstantThread[]>();
   if (kernel.length) {
     const ps = [...new Set(kernel.map((t) => t.prio ?? 0))].sort((p, q) => p - q);
-    bands.push({ id: 'kernel', label: ps.length > 1 ? `PRIO ${ps[0]}–${ps[ps.length - 1]}` : `PRIO ${ps[0]}`, r: RAD.kernel });
+    bands.push({ id: 'kernel', label: `KERNEL · PRIO ${ps.length > 1 ? `${ps[0]}–${ps[ps.length - 1]}` : ps[0]}`, r: RAD.kernel });
     members.set('kernel', kernel);
   }
   prios.forEach((p, i) => {
@@ -97,10 +98,11 @@ export function layout(scene: InstantScene): { bodies: Body[]; bands: Band[]; la
       a: (start + (i * 360) / list.length) % 360,
       victim: t.key === scene.span.victim,
     }));
-  const bodies = [...place(inner, 270 + 180 / Math.max(1, inner.length)), ...place(outer, 270)];
-  // Ring labels go in the middle of the outer sector nearest 6 o'clock.
+  // Ring labels go in the middle of the outer sector nearest 6 o'clock. Kernel bodies start one kernel half-step
+  // past it, which puts them between outer sectors whenever the counts divide (2 CPUs: 4 kernel, 8 outer).
   const sector = 360 / Math.max(1, outer.length);
   const labelAngle = 270 + sector / 2 + Math.round((180 - 270 - sector / 2) / sector) * sector;
+  const bodies = [...place(inner, labelAngle + 180 / Math.max(1, inner.length)), ...place(outer, 270)];
   return { bodies, bands, labelAngle: ((labelAngle % 360) + 360) % 360 };
 }
 

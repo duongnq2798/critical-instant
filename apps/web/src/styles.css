@@ -469,3 +469,28 @@ td.num, th.num { text-align: right; font-family: var(--font-ledger); font-varian
   .orr .orr-name { font-size: 28px; }
 }
 .nav a.nav-ph { visibility: hidden; }
+/* Instant view */
+.instant-title { font: 400 clamp(32px, 4vw, 52px)/1.02 var(--font-display); letter-spacing: -0.015em; margin: 0; text-wrap: balance; }
+.instant-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.instant-tools select { margin-left: 6px; }
+.instant-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); gap: 36px; align-items: start; }
+.instant-side .hero-actions { margin-top: 18px; }
+.cpu-strip { width: 100%; max-width: 760px; height: auto; display: block; margin: 18px auto 0; touch-action: none; cursor: ew-resize; overflow: visible; }
+.cs-label { font: 400 12px var(--font-ledger); fill: var(--muted); }
+.cs-label.is-victim { font: italic 400 16px var(--font-display); fill: var(--ink); }
+.cs-label.is-warn { fill: var(--warn); }
+.cs-label.is-crit { fill: var(--crit); }
+.cs-bg { fill: var(--surface-2); }
+.cs-run { fill: var(--accent); }
+.cs-ready { fill: var(--st-ready); }
+.cs-new { fill: var(--crit); }
+.cs-other { fill: var(--ink-2); }
+.cs-idle { fill: var(--line-strong); }
+.cs-budget { stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.cs-edge { stroke: var(--ink); }
+.cs-done { stroke: var(--crit); stroke-width: 1.5; }
+.cs-cursor { stroke: var(--ink); stroke-width: 1.5; }
+@media (max-width: 960px) { .instant-grid { grid-template-columns: minmax(0, 1fr); } }
+.evidence-acts { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.orr-halo-text { paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+.orr-name, .orr-ring-l { paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }

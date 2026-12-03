@@ -46,9 +46,16 @@ export function FindingCard({ f, traceId, open: initial = false }: { f: Finding;
                     <span className="ledger muted" style={{ fontSize: 12 }}>
                       {fmtNs(e.start)}{e.end !== undefined ? ` to ${fmtNs(e.end)}` : ''}{e.value ? ` · ${e.value}` : ''}
                     </span>
-                    <button className="btn btn-ghost" style={{ height: 26, fontSize: 12 }} onClick={() => openWindow(e.start, e.end, e.thread)}>
-                      Open in timeline
-                    </button>
+                    <span className="evidence-acts">
+                      <button className="btn btn-ghost" style={{ height: 26, fontSize: 12 }} onClick={() => openWindow(e.start, e.end, e.thread)}>
+                        Open in timeline
+                      </button>
+                      {f.rule === 'timing-budget' && e.end !== undefined && (
+                        <a className="btn btn-ghost" style={{ height: 26, fontSize: 12 }} href={`#/t/${encodeURIComponent(traceId)}/instant?pick=at:${Math.round(e.start)}`}>
+                          Open this instant
+                        </a>
+                      )}
+                    </span>
                   </li>
                 ))}
               </ul>

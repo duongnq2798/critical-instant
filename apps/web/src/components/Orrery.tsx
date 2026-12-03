@@ -132,22 +132,33 @@ function Arm({ cpu, r, a, empty }: { cpu: number; r: number; a: number; empty: b
   const d = ((a - turn.current + 540) % 360) - 180;
   turn.current += d;
   const reach = Math.max(24, r - (empty ? 0 : 16));
-  const [tx, ty] = pol(52, a + 18);
   return (
     <g className={empty ? 'orr-arm is-empty' : 'orr-arm'}>
       <g className="orr-arm-rot" style={{ transform: `rotate(${turn.current}deg)` }}>
         <line x1={C} y1={C - 20} x2={C} y2={C - reach} />
         {!empty && <circle cx={C} cy={C - r} r={15} className="orr-lens" />}
       </g>
-      <text x={tx} y={ty + 4} textAnchor="middle" className="orr-mono-s orr-arm-tag">
-        {empty ? `CPU ${cpu} · none` : `CPU ${cpu}`}
-      </text>
     </g>
+  );
+}
+
+/** The CPU number near the end of its arm, drawn above the bodies so no label hides it. */
+function ArmTag({ cpu, r, a, empty }: { cpu: number; r: number; a: number; empty: boolean }) {
+  const [tx, ty] = pol(empty ? 44 : Math.max(44, r - 34), a);
+  return (
+    <text x={tx} y={ty + 4} textAnchor="middle" className="orr-mono-s orr-arm-tag orr-halo-text">
+      {empty ? `CPU ${cpu} · none` : `CPU ${cpu}`}
+    </text>
   );
 }
 
 export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene; x: number; mode?: 'hero' | 'full' | 'sky'; title: string }) {
   const lay = useMemo(() => layout(scene), [scene]);
+  const arms = (mode === 'sky' ? [] : Array.from({ length: scene.trace.cpus }, (_, c) => c)).map((cpu) => {
+    const t = onCpu(scene, cpu, x);
+    const b = t ? lay.bodies.find((q) => q.key === t.key) : undefined;
+    return { cpu, r: b?.r ?? 34, a: b?.a ?? (cpu * 360) / scene.trace.cpus, empty: !b };
+  });
   const peakDesc = useMemo(() => describe(scene, peakTime(scene)), [scene]);
   const victim = scene.threads.find((t) => t.key === scene.span.victim)!;
   const timed = mode !== 'sky';
@@ -176,9 +187,11 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
         return (
           <g key={b.id} aria-hidden="true">
             <circle cx={C} cy={C} r={b.r} className={b.id === 'idle' ? 'orr-orbit is-idle' : 'orr-orbit'} />
-            <text x={lx} y={ly + 14} textAnchor="middle" className="orr-ring-l">
-              {b.label}
-            </text>
+            {b.id !== 'idle' && (
+              <text x={lx} y={ly + 14} textAnchor="middle" className="orr-ring-l">
+                {b.label}
+              </text>
+            )}
           </g>
         );
       })}
@@ -193,12 +206,9 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
           procnto · microkernel
         </text>
       </g>
-      {timed &&
-        Array.from({ length: scene.trace.cpus }, (_, c) => {
-          const t = onCpu(scene, c, x);
-          const b = t ? lay.bodies.find((q) => q.key === t.key) : undefined;
-          return <Arm key={c} cpu={c} r={b?.r ?? 34} a={b?.a ?? (c * 360) / scene.trace.cpus} empty={!b} />;
-        })}
+      {arms.map((p) => (
+        <Arm key={p.cpu} {...p} />
+      ))}
       {lay.bodies.map((b) => {
         const t = scene.threads.find((q) => q.key === b.key)!;
         const st = timed ? stateAt(t, x)?.[2] : undefined;
@@ -214,14 +224,19 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
         const [nx, ny] = b.victim ? [px, py - 26] : [lx, up ? ly : ly + 5];
         const capY = b.victim ? py + 36 : up ? ly - 16 : ly + 19;
         const isNew = b.inBaseline === false;
+        const kernelOnly = b.kernel && !b.idle;
         return (
           <g key={b.key} className={`orr-body${st === 'RUNNING' ? ' is-run' : ''}${st === 'READY' ? ' is-ready' : ''}${b.victim ? ' is-victim' : ''}${isNew ? ' is-new' : ''}`}>
+            <title>{`${b.name}${b.prio != null ? `, priority ${b.prio}` : ''}${kernelOnly ? ', a procnto kernel thread' : ''}`}</title>
             {st === 'READY' && <circle cx={px} cy={py} r={b.victim ? 17 : 12} className={b.victim ? 'orr-halo orr-pulse' : 'orr-halo'} />}
             {isNew ? <path d={star(px, py, 11)} className="orr-star" /> : <circle cx={px} cy={py} r={b.victim ? 9 : b.idle ? 4.5 : 6.5} className="orr-dot-body" />}
             {b.victim && <circle cx={px} cy={py} r={13} className="orr-victim-ring" />}
-            <text x={nx} y={ny} textAnchor={anchor} className={b.r < 120 ? 'orr-name is-small' : 'orr-name'}>
-              {b.name}
-            </text>
+            {/* The kernel ring is named by its ring label; its threads' names are in the tooltip and the ledger. */}
+            {!kernelOnly && (
+              <text x={nx} y={ny} textAnchor={anchor} className="orr-name">
+                {b.name}
+              </text>
+            )}
             {isNew && (
               <text x={b.victim ? px : lx} y={capY} textAnchor={anchor} className="orr-mono-s is-crit">
                 NEW IN THIS BUILD
@@ -235,6 +250,9 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
           </g>
         );
       })}
+      {arms.map((p) => (
+        <ArmTag key={p.cpu} {...p} />
+      ))}
     </svg>
   );
 }
@@ -341,7 +359,7 @@ export function OrreryLedger({ scene, x }: { scene: InstantScene; x: number }) {
 export function OrreryLegend({ scene, clock }: { scene: InstantScene; clock?: Clock }) {
   return (
     <p className="orr-legend">
-      Orbit radius = thread priority (closer to the microkernel runs first). Angle on an orbit is layout only. Arms = the {scene.trace.cpus} CPUs, each pointing at the thread it ran.
+      Orbit radius = thread priority (closer to the microkernel runs first); the inner ring holds procnto's own threads. Angle on an orbit is layout only. Arms = the {scene.trace.cpus} CPUs, each pointing at the thread it ran.
       {scene.threads.some((t) => t.inBaseline === false) && ' Red star = a thread with no counterpart in the baseline.'}
       {scene.sky.length > 0 && ` Outer ring = all ${fmtInt(scene.sky.length)} runs of ${scene.span.name} in the capture, by time (around) and duration (outward); red = over budget, grey band = no events on any CPU.`}
       {clock && ` Plays ${fmtInt(Math.round(clock.slow))}× slower than real time.`}

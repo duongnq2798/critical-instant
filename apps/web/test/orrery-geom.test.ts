@@ -58,7 +58,7 @@ test('time maps onto the limb, slowdown is stated, the description names both CP
   assert.match(d, /CPU 1: /);
   assert.match(d, /waiting for a CPU/);
   assert.equal(arcPath(100, 10, 10), '');
-  assert.equal(shortName('procnto-smp-instr/clock_cpu_0 [1:5]'), 'clock cpu 0');
+  assert.equal(shortName('procnto-smp-instr/clock_cpu_0 [1:5]'), 'clock_cpu_0'); // trace names are shown as recorded, same as the engine's text
   assert.equal(shortName('instant-demo/load1 [794651:4]'), 'load1');
 });
 
@@ -95,4 +95,14 @@ test('ring labels sit in an empty sector near 6 o\'clock', () => {
   const { bodies, labelAngle } = layout(scene);
   assert.ok(Math.abs(labelAngle - 180) <= 360 / bodies.length, `${labelAngle}`);
   for (const b of bodies.filter((q) => !q.kernel || q.idle)) assert.ok(Math.abs(((b.a - labelAngle + 540) % 360) - 180) >= 15, `${b.key} at ${b.a}`);
+});
+
+test('kernel bodies sit between the outer sectors and away from the ring labels, so arms and labels do not cross them', () => {
+  const { bodies, labelAngle } = layout(scene);
+  const off = (p: number, q: number) => Math.abs(((p - q + 540) % 360) - 180);
+  const outer = bodies.filter((b) => !b.kernel || b.idle);
+  for (const k of bodies.filter((b) => b.kernel && !b.idle)) {
+    for (const o of outer) assert.ok(off(k.a, o.a) >= 15, `${k.key} at ${k.a} vs ${o.key} at ${o.a}`);
+    assert.ok(off(k.a, labelAngle) >= 15, `${k.key} at ${k.a} vs labels at ${labelAngle}`);
+  }
 });

@@ -80,3 +80,12 @@ test('no READY time anywhere: null', () => {
 test('an unknown span is a QueryError that lists the spans', () => {
   assert.throws(() => criticalInstant(reg.model, { span: 'nope' }), (e: unknown) => e instanceof QueryError && /control_cycle/.test((e as Error).message));
 });
+
+test('threads that share a name are told apart by thread id in the pick text', () => {
+  const syn = analyzeTrace(parseTraceText(readFileSync(new URL('../../../examples/traces/synthetic-regression.txt', import.meta.url), 'utf8')));
+  const sc = criticalInstant(syn.model)!;
+  const m = /: \d+ \(([^)]*)\)/.exec(sc.pick.text);
+  assert.ok(m, sc.pick.text);
+  const names = m[1].split(', ');
+  assert.equal(new Set(names).size, names.length, sc.pick.text);
+});

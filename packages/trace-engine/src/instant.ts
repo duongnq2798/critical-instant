@@ -139,7 +139,9 @@ export function criticalInstant(model: TraceModel, opts: InstantOptions = {}): I
       inst = top.s;
       count = top.app.length;
       sameContenders = scored.filter((r) => top.app.every((k) => r.app.includes(k))).length;
-      const who = top.app.map((k) => shortName(model.threads.get(k)!)).sort().join(', ');
+      const short = top.app.map((k) => shortName(model.threads.get(k)!));
+      // Two threads of one process share a name: add the thread id so the list names each one.
+      const who = top.app.map((k, i) => (short.filter((n) => n === short[i]).length > 1 ? `${short[i]} ${model.threads.get(k)!.tid}` : short[i])).sort().join(', ');
       text = `The fully observed miss in which the most application threads at or above ${shortName(vt)}'s priority ran while it waited for a CPU: ${count}${count ? ` (${who})` : ''}. ${sameContenders} of ${observed.length} fully observed misses had all of them.`;
     }
   }
