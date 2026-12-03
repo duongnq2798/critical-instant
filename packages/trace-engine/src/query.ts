@@ -1,4 +1,4 @@
-import { gapOverlap, threadLabel } from './model.ts';
+import { gapOverlap, threadLabel, whoRan } from './model.ts';
 import { compareAnalyses } from './compare.ts';
 import { fmtNs } from './stats.ts';
 import type { Analysis, ThreadMetrics, TraceModel } from './types.ts';
@@ -110,6 +110,75 @@ export function threadStates(model: TraceModel, thread: string, from: number, to
   return model.threads.get(key)!.intervals.filter((i) => i.end > from && i.start < to).slice(0, cap).map((i) => ({ state: i.state, start: i.start, end: i.end, cpu: i.cpu }));
 }
 
+export interface Contender {
+  key: string; label: string; prio: number | null;
+  /** Observed ns this thread ran, on any CPU, while the span's thread was READY inside a fully observed miss. */
+  ranNs: number;
+  /** Fully observed misses in which it ran while the span's thread was READY. */
+  misses: number;
+  /** Runs at the span thread's priority or higher, so it can keep that thread off a CPU. */
+  atOrAbovePrio: boolean;
+  /** Whether a thread with the same process/name exists in the baseline trace (null without a baseline, or for unnamed processes). */
+  inBaseline: boolean | null;
+}
+export interface MissContention {
+  span: string; thread: string; prio: number | null; budgetNs: number;
+  /** Over-budget instances with no unobserved time inside, which are the only ones measured. */
+  missesExamined: number; missesWithGaps: number;
+  /** Observed ns the span's thread was READY inside the examined misses. */
+  readyNs: number;
+  contenders: Contender[];
+}
+
+const bareLabel = (model: TraceModel, key: string) => threadLabel(model.threads.get(key)).replace(/\s*\[\d+:\d+\]$/, '');
+
+/**
+ * Who kept a span's thread off the CPUs when it missed its budget, across every fully observed miss, not only the worst.
+ * For each over-budget instance with no unobserved time inside, takes the stretches where the span's thread was READY
+ * and adds up which other threads ran on any CPU meanwhile. Misses that contain unobserved time are counted but skipped.
+ */
+export function missContention(model: TraceModel, span: string, baseline?: TraceModel): MissContention {
+  const all = model.spans.filter((s) => s.name === span);
+  if (!all.length) throw new QueryError(`no span named "${span}"; spans: ${[...new Set(model.spans.map((s) => s.name))].join(', ')}`);
+  const budgetNs = model.budgets.get(span);
+  if (budgetNs == null) throw new QueryError(`span "${span}" has no budget`);
+  const victim = all[0].key;
+  const vt = model.threads.get(victim);
+  const over = all.filter((s) => s.duration > budgetNs);
+  const clean = over.filter((s) => gapOverlap(model, s.start, s.end) === 0);
+  const acc = new Map<string, { ns: number; misses: number }>();
+  let readyNs = 0;
+  for (const s of clean) {
+    const seen = new Set<string>();
+    for (const iv of vt?.intervals ?? []) {
+      if (iv.end <= s.start) continue;
+      if (iv.start >= s.end) break;
+      if (iv.state !== 'READY') continue;
+      const a = Math.max(iv.start, s.start);
+      const b = Math.min(iv.end, s.end);
+      readyNs += b - a;
+      for (const w of whoRan(model, a, b, victim)) {
+        const c = acc.get(w.key) ?? { ns: 0, misses: 0 };
+        c.ns += w.ns;
+        if (!seen.has(w.key)) { c.misses++; seen.add(w.key); }
+        acc.set(w.key, c);
+      }
+    }
+  }
+  const names = baseline ? new Set([...baseline.threads.keys()].map((k) => bareLabel(baseline, k))) : null;
+  const vprio = vt?.prio ?? null;
+  const contenders = [...acc].sort((p, q) => q[1].ns - p[1].ns).map(([key, v]) => {
+    const t = model.threads.get(key);
+    const label = threadLabel(t);
+    return {
+      key, label, prio: t?.prio ?? null, ranNs: v.ns, misses: v.misses,
+      atOrAbovePrio: vprio != null && t?.prio != null && t.prio >= vprio,
+      inBaseline: names && t?.process ? names.has(bareLabel(model, key)) : null,
+    };
+  });
+  return { span, thread: victim, prio: vprio, budgetNs, missesExamined: clean.length, missesWithGaps: over.length - clean.length, readyNs, contenders };
+}
+
 export function threadMetricsOf(analysis: Analysis, key: string): ThreadMetrics | null {
   return analysis.threads.find((t) => t.key === key) ?? null;
 }
@@ -124,6 +193,11 @@ export function overview(ctx: QueryContext) {
     unobservedNs: a.meta.silentNs,
     spans: a.spans.map((s) => ({ name: s.name, thread: s.thread, count: s.stats.count, budgetNs: s.budgetNs, violations: s.violations, p99Ns: s.stats.p99, maxNs: s.stats.max })),
     findings: a.findings.map((f) => ({ id: f.id, rule: f.rule, severity: f.severity, title: f.title })),
+    // Across all fully observed misses, not only the worst: the threads that ran while the span's thread waited for a CPU.
+    missContention: a.spans.filter((s) => s.budgetNs && s.violations > 0).map((s) => {
+      const mc = missContention(ctx.model, s.name, ctx.baseline?.model);
+      return { ...mc, contenders: mc.contenders.slice(0, 6) };
+    }),
     baseline: ctx.baseline ? { trace: ctx.baseline.name, comparison: summarizeComparison(ctx) } : null,
   };
 }

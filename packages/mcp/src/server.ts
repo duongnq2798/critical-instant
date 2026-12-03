@@ -10,7 +10,7 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { ASSERTION_SCHEMA, analyzeTrace, compareAnalyses, fmtNs, parseTraceText, renderMarkdownReport, threadLabel, verifyAssertion, whoRan, windowStats } from '../../trace-engine/src/index.ts';
+import { ASSERTION_SCHEMA, analyzeTrace, compareAnalyses, fmtNs, missContention, parseTraceText, renderMarkdownReport, threadLabel, verifyAssertion, whoRan, windowStats } from '../../trace-engine/src/index.ts';
 import type { Assertion } from '../../trace-engine/src/index.ts';
 
 const ROOTS = (process.env.INSTANT_MCP_ROOTS ?? process.cwd()).split(delimiter).filter(Boolean).map((r) => realpathSync(resolve(r)));
@@ -71,6 +71,11 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { path: pathProp, from_ns: { type: 'number' }, to_ns: { type: 'number' } }, required: ['path', 'from_ns', 'to_ns'] },
   },
   {
+    name: 'miss_contention',
+    description: 'For a probe span with a budget: across every fully observed over-budget instance, the threads that ran on any CPU while the span thread was READY (ranNs, misses, prio, atOrAbovePrio; with a baseline, inBaseline=false marks threads that are new). Finds causes that the worst miss alone hides.',
+    inputSchema: { type: 'object', properties: { path: pathProp, span: { type: 'string' }, baseline: { ...pathProp, description: 'Optional baseline trace, to mark threads that are new' } }, required: ['path', 'span'] },
+  },
+  {
     name: 'verify_claims',
     description: 'Recompute typed claims about a trace and return verified / contradicted / unverifiable for each, with the actual value. Use before stating timing facts.',
     inputSchema: { type: 'object', properties: { path: pathProp, baseline: { ...pathProp, description: 'Optional baseline trace, needed for metric_delta claims' }, claims: { type: 'array', items: ASSERTION_SCHEMA } }, required: ['path', 'claims'] },
@@ -88,6 +93,10 @@ function call(name: string, a: Args): unknown {
     case 'window_stats': {
       const { model } = load(a.path);
       return windowStats(model, Number(a.from_ns), Number(a.to_ns));
+    }
+    case 'miss_contention': {
+      const { model } = load(a.path);
+      return missContention(model, String(a.span), a.baseline ? load(a.baseline).model : undefined);
     }
     case 'verify_claims': {
       if (!Array.isArray(a.claims)) throw new Error('claims must be an array');

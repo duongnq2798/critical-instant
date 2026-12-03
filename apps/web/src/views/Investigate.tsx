@@ -9,6 +9,7 @@ const LABEL = { verified: 'Verified', contradicted: 'Contradicted by the trace',
 const TOOL_WORDS: Record<string, string> = {
   overview: 'Read the trace overview',
   finding: 'Opened a finding',
+  miss_contention: 'Measured who ran during every miss',
   span_instances: 'Listed probe span instances',
   window_stats: 'Measured a window',
   thread_states: 'Read one thread’s states',

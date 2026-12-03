@@ -1,6 +1,7 @@
 import { compareAnalyses } from './compare.ts';
 import { gapOverlap } from './model.ts';
-import { checkWindow, observedOverlap, resolveThread, threadStateTime, QueryError } from './query.ts';
+import { fmtNs } from './stats.ts';
+import { checkWindow, missContention, observedOverlap, resolveThread, threadStateTime, QueryError } from './query.ts';
 import type { QueryContext } from './query.ts';
 
 export type StateBucket = 'RUNNING' | 'READY' | 'SEND_REPLY' | 'OTHER';
@@ -13,7 +14,8 @@ export type Assertion =
   | { type: 'ready_latency'; thread: string; percentile: 'p50' | 'p99' | 'max'; ns: number }
   | { type: 'unobserved'; from: number; to: number; ns: number }
   | { type: 'metric_delta'; subject: string; metric: string; baseline: number; candidate: number }
-  | { type: 'preempted_by'; victim: string; culprit: string; from: number; to: number };
+  | { type: 'preempted_by'; victim: string; culprit: string; from: number; to: number }
+  | { type: 'miss_contention'; span: string; thread: string; ns: number; misses: number };
 export interface Verdict { status: 'verified' | 'contradicted' | 'unverifiable'; actual?: number | string; note?: string }
 
 /** Durations: within 5 % or 2 µs, whichever is larger. */
@@ -112,6 +114,16 @@ export function verifyAssertion(ctx: QueryContext, a: Assertion): Verdict {
         }
         return judge(overlap >= 1_000, overlap, 'observed ns the culprit ran, at equal or higher priority, while the victim was READY');
       }
+      case 'miss_contention': {
+        const key = resolveThread(m, a.thread);
+        if (!key) return unv(`unknown or ambiguous thread "${a.thread}"`);
+        if (!isNum(a.ns, a.misses)) return unv('ns and misses must be numbers');
+        const mc = missContention(m, a.span);
+        const row = mc.contenders.find((x) => x.key === key);
+        const ns = row?.ranNs ?? 0;
+        const n = row?.misses ?? 0;
+        return judge(closeNs(a.ns, ns) && a.misses === n, `${fmtNs(ns)} in ${n} of ${mc.missesExamined} misses`);
+      }
       default:
         return unv(`unknown assertion type "${(a as { type?: unknown }).type}"`);
     }
@@ -138,5 +150,6 @@ export const ASSERTION_SCHEMA = {
     obj('unobserved', { from: num, to: num, ns: num }),
     obj('metric_delta', { subject: str, metric: str, baseline: num, candidate: num }),
     obj('preempted_by', { victim: str, culprit: str, from: num, to: num }),
+    obj('miss_contention', { span: str, thread: str, ns: num, misses: num }),
   ],
 };

@@ -1,4 +1,4 @@
-import { ASSERTION_SCHEMA, QueryError, overview, resolveThread, spanInstances, threadMetricsOf, threadStates, windowStats } from '../../trace-engine/src/index.ts';
+import { ASSERTION_SCHEMA, QueryError, missContention, overview, resolveThread, spanInstances, threadMetricsOf, threadStates, windowStats } from '../../trace-engine/src/index.ts';
 import type { QueryContext } from '../../trace-engine/src/index.ts';
 
 const n = { type: 'number' } as const;
@@ -8,6 +8,7 @@ const o = (props: Record<string, unknown>, required: string[]) => ({ type: 'obje
 /** Read-only tools over one trace, plus submit_report. Times are ns from trace start; threads are pid:tid. */
 export const TOOL_DEFS = [
   { name: 'overview', description: 'Trace summary: provenance, duration, CPUs, unobserved ns, probe spans with budgets and misses, findings (id, rule, severity, title), and the baseline comparison when one was given. Call this first.', input_schema: o({}, []) },
+  { name: 'miss_contention', description: 'For a probe span with a budget: across every fully observed over-budget instance (not only the worst), the threads that ran on any CPU while the span\'s thread was READY. Per thread: ranNs, misses (how many misses it appeared in), prio, atOrAbovePrio, and inBaseline (false = this thread does not exist in the baseline). overview includes the top 6.', input_schema: o({ span: s }, ['span']) },
   { name: 'finding', description: 'Full detail of one finding: evidence windows (ns from trace start), subject threads (pid:tid), metrics, confidence.', input_schema: o({ id: s }, ['id']) },
   { name: 'span_instances', description: 'Instances of a probe span, worst-first or in time order, with duration, whether over budget, and unobserved ns inside it.', input_schema: o({ name: s, order: { type: 'string', enum: ['worst', 'first'] }, limit: n }, ['name', 'order', 'limit']) },
   { name: 'window_stats', description: 'For [from_ns, to_ns]: ns per thread RUNNING / READY / SEND+REPLY / other, per-CPU busy ns with top threads, and unobserved ns.', input_schema: o({ from_ns: n, to_ns: n }, ['from_ns', 'to_ns']) },
@@ -38,6 +39,8 @@ export function runTool(ctx: QueryContext, name: string, input: Record<string, u
   try {
     switch (name) {
       case 'overview': return { ok: true, content: JSON.stringify(overview(ctx)) };
+      case 'miss_contention':
+        return { ok: true, content: JSON.stringify(missContention(ctx.model, String(input.span), ctx.baseline?.model)) };
       case 'finding': {
         const f = ctx.analysis.findings.find((x) => x.id === input.id);
         if (!f) throw new QueryError(`no finding ${String(input.id)}`);
