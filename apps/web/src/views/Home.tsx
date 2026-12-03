@@ -4,6 +4,8 @@ import type { Async } from '../lib.tsx';
 import { ErrorBox, Glyph, ProvBadge, Skeleton, fmtInt, fmtNs, useAsync } from '../lib.tsx';
 import { BudgetStrip } from '../components/BudgetStrip.tsx';
 import { Crank, Orrery, OrreryLedger, OrreryLegend, useInstantClock } from '../components/Orrery.tsx';
+import { PlainTerm } from '../components/PlainTerm.tsx';
+import { verdict } from '../components/verdict.ts';
 
 /**
  * The precomputed critical instant of the bundled QNX regression capture (apps/web/scripts/hero-scene.ts).
@@ -90,11 +92,18 @@ export function Home({ traces }: { traces: Async<TraceSummary[]> }) {
           {showOrr && <div className="eyebrow">QNX 8.0 · kernel trace · regression build</div>}
           <h1 className="display">Which thread broke your deadline?</h1>
           <p className="lead hero-lead">
-            In real-time theory, the <em className="serif-i">critical instant</em> is the moment every higher-priority task arrives at once.
-            Critical Instant finds those moments in QNX 8.0 kernel traces and shows who held the CPUs, measured from the trace events, never guessed. It runs on your machine.
+            When a real-time program misses its <PlainTerm t="deadline">deadline</PlainTerm>, the cause is often not its own code but who else had the CPU.
+            Critical Instant reads QNX 8.0 <PlainTerm t="kernelTrace">kernel traces</PlainTerm> and shows who held the CPUs while your <PlainTerm t="thread">thread</PlainTerm> waited, at its <PlainTerm t="criticalInstant"><em className="serif-i">critical instant</em></PlainTerm>: measured from the trace, never guessed. It runs on your machine.
           </p>
+          {showOrr && (
+            <p className="hero-verdict" aria-busy={!scene}>
+              <span className="eyebrow">In this QNX 8.0 capture</span>
+              {scene ? verdict(scene)?.text ?? scene.pick.text : <Skeleton h={66} />}
+            </p>
+          )}
           <div className="hero-actions">
-            {showOrr && <a className="btn btn-primary" href="#/t/qnx-regression/instant?base=qnx-baseline">Open this instant</a>}
+            {showOrr && <a className="btn btn-primary" href="#/story">Read the story in plain words</a>}
+            {showOrr && <a className="btn" href="#/t/qnx-regression/instant?base=qnx-baseline">Open this instant</a>}
             {showOrr ? (
               <a className="btn" href="#/t/qnx-regression/overview">Open the QNX 8.0 capture</a>
             ) : (

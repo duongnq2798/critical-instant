@@ -356,9 +356,11 @@ export function OrreryLedger({ scene, x }: { scene: InstantScene; x: number }) {
             <li key={r.key} className={t.inBaseline === false ? 'is-new' : t.idle ? 'is-idle' : ''}>
               <span className="orr-name">{shortName(t.label)}</span>
               <span className="ledger muted">{t.idle ? 'idle' : `prio ${t.prio ?? '?'}`}</span>
-              {t.inBaseline === false ? <span className="orr-tag">new in this build</span> : <span />}
+              {t.inBaseline === false ? <span className="orr-tag">new<span className="orr-tag-x"> in this build</span></span> : <span />}
               <span className="ledger orr-ledger-v">{us(v)} µs</span>
+              {/* The faint bar is the whole cycle's total, so the ranking reads at rest; the solid bar counts up with the crank. */}
               <span className="orr-bar" aria-hidden="true">
+                <b style={{ transform: `scaleX(${r.ns / max})` }} />
                 <i style={{ transform: `scaleX(${v / max})` }} />
               </span>
               {t.idle && <span className="orr-note">An idle thread ran while {vname} was READY. The trace does not record why.</span>}
@@ -375,14 +377,42 @@ export function OrreryLedger({ scene, x }: { scene: InstantScene; x: number }) {
   );
 }
 
+const KEY_SIZE = 22;
+/** Four marks a newcomer needs, each drawn as it appears on the dial. The full legend stays one click away. */
+function ReadingKey({ scene }: { scene: InstantScene }) {
+  const k = KEY_SIZE;
+  const items: [ReactElement, string][] = [
+    [<><circle cx={k / 2} cy={k / 2} r={9} className="orr-orbit" /><circle cx={k / 2} cy={k / 2} r={4.5} className="orr-orbit" /><circle cx={k / 2} cy={k / 2} r={1.8} fill="currentColor" /></>, 'Closer to the centre = goes first (higher priority)'],
+    [<><line x1={3} y1={k - 3} x2={k - 6} y2={6} className="orr-key-arm" /><circle cx={k - 6} cy={6} r={3.5} className="orr-lens" /></>, `A green line = what each of the ${scene.trace.cpus} CPUs is running`],
+    [<circle cx={k / 2} cy={k / 2} r={7} className="orr-halo" />, 'Dashed ring = waiting for a free CPU'],
+  ];
+  if (scene.threads.some((t) => t.inBaseline === false)) items.push([<path d={star(k / 2, k / 2, 8)} className="orr-star" />, 'Red star = new in this build']);
+  return (
+    <ul className="orr-key">
+      {items.map(([g, t]) => (
+        <li key={t}>
+          <svg width={k} height={k} viewBox={`0 0 ${k} ${k}`} aria-hidden="true">{g}</svg>
+          {t}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function OrreryLegend({ scene, clock }: { scene: InstantScene; clock?: Clock }) {
   return (
+    <div className="orr-legend-wrap">
+    <ReadingKey scene={scene} />
+    <details className="orr-legend-more">
+    <summary>How to read this chart</summary>
     <p className="orr-legend">
       Orbit radius = thread priority (closer to the microkernel runs first); the inner ring holds procnto's own threads. Angle on an orbit is layout only. Arms = the {scene.trace.cpus} CPUs, each pointing at the thread it ran.
       {scene.threads.some((t) => t.inBaseline === false) && ' Red star = a thread with no counterpart in the baseline.'}
       {scene.sky.length > 0 && ` Outer ring = all ${fmtInt(scene.sky.length)} runs of ${scene.span.name} in the capture, by time (around) and duration (outward); red = over budget, grey band = no events on any CPU.`}
       {clock && ` Plays ${fmtInt(Math.round(clock.slow))}× slower than real time.`}
     </p>
+    </details>
+    </div>
   );
 }
 

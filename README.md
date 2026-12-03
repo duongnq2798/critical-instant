@@ -73,7 +73,7 @@ Critical Instant does that reading deterministically:
 |---|---|---|
 | Trace engine — traceprinter parser, thread-state model, 9 analysis rules, regression diff, reports | [`packages/trace-engine`](packages/trace-engine) | ✅ tested |
 | CLI — `analyze`, `report`, `compare` (CI gate), `sample`, `doctor`, `serve` | [`packages/cli`](packages/cli) | ✅ |
-| Web workspace — diagnostics, budget line, timeline explorer, threads, regression gate, library | [`apps/web`](apps/web) | ✅ |
+| Web workspace — diagnostics, budget line, timeline explorer, threads, regression gate, library, and [**The story**](https://duongnq2798.github.io/critical-instant/#/story): the three QNX captures told in five scenes for a reader who has never seen a scheduler | [`apps/web`](apps/web) | ✅ |
 | HTTP API (local, optional bearer token) | [`apps/api`](apps/api) | ✅ tested |
 | MCP server — read-only tools for AI assistants, including `window_stats` and `verify_claims` | [`packages/mcp`](packages/mcp) | ✅ tested |
 | Investigator — Claude reads the trace through read-only tools; every factual claim is recomputed by the engine | [`packages/investigate`](packages/investigate) | ✅ tested; 8 of 8 ground-truth scenarios ([eval](docs/evidence/INVESTIGATE_EVAL.md)) |

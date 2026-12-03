@@ -31,6 +31,17 @@ export function Overview({ id }: { id: string }) {
   const counts = { critical: 0, warning: 0, info: 0 } as Record<Severity, number>;
   for (const f of a.findings) counts[f.severity]++;
   const shown = a.findings.filter((f) => sev === 'all' || f.severity === sev);
+  // Findings about the program that declared the budgets come first; the rest (QNX's own services, the trace
+  // logger, gaps where the VM was paused) is real but rarely what a developer came for, so it starts folded.
+  const pidOf = (k: string) => k.split(':')[0];
+  const appPids = new Set(a.spans.filter((s) => s.budgetNs).map((s) => pidOf(s.thread)));
+  const appName = (() => {
+    const t = a.threads.find((x) => appPids.has(pidOf(x.key)));
+    return t ? shortLabel(t.label).split('/')[0] : null;
+  })();
+  const isApp = (f: (typeof shown)[number]) => f.subjects.some((k) => appPids.has(pidOf(k)));
+  const mine = appPids.size ? shown.filter(isApp) : shown;
+  const rest = appPids.size ? shown.filter((f) => !isApp(f)) : [];
   const budgeted = a.spans.find((s) => s.budgetNs);
   // The engine names the worst miss it could observe when the worst one sits in a silent gap.
   const worstObserved = a.findings.find((f) => f.rule === 'timing-budget' && f.subjects[0] === budgeted?.thread)?.metrics?.worstObservedNs as number | undefined;
@@ -115,7 +126,20 @@ export function Overview({ id }: { id: string }) {
               {a.findings.length ? 'Try another filter.' : 'Every rule ran and nothing crossed its threshold. That is a result, not a missing one.'}
             </Empty>
           ) : (
-            shown.map((f, i) => <FindingCard key={f.id} f={f} traceId={id} open={i === 0 && f.severity === 'critical'} />)
+            <>
+              {appName && <h3 className="find-group">In your program, <span className="ledger">{appName}</span> <span className="muted">· {mine.length}</span></h3>}
+              {mine.length === 0 && appName && <p className="muted" style={{ fontSize: 13 }}>Nothing about {appName} at this severity.</p>}
+              {mine.map((f, i) => <FindingCard key={f.id} f={f} traceId={id} open={i === 0 && f.severity === 'critical'} />)}
+              {rest.length > 0 && (
+                <details className="find-rest">
+                  <summary>
+                    <span className="find-group">System and VM <span className="muted">· {rest.length}</span></span>
+                    <span className="muted find-rest-d">QNX's own services, the trace logger, and time the virtual machine was paused</span>
+                  </summary>
+                  {rest.map((f) => <FindingCard key={f.id} f={f} traceId={id} open={false} />)}
+                </details>
+              )}
+            </>
           )}
         </section>
 

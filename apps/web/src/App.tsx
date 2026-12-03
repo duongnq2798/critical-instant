@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { api } from './api.ts';
 import type { TraceSummary } from './api.ts';
-import { Glyph, Mark, ProvBadge, useAsync, useRoute, go } from './lib.tsx';
+import { Glyph, Loading, Mark, ProvBadge, useAsync, useRoute, go } from './lib.tsx';
 import { Home } from './views/Home.tsx';
 import { Overview } from './views/Overview.tsx';
 import { Timeline } from './views/Timeline.tsx';
@@ -11,6 +11,8 @@ import { Library } from './views/Library.tsx';
 import { Capture } from './views/Capture.tsx';
 import { Investigate } from './views/Investigate.tsx';
 import { Instant } from './views/Instant.tsx';
+// The story loads on intent: it is not part of the first paint.
+const Story = lazy(() => import('./views/Story.tsx').then((m) => ({ default: m.Story })));
 
 export function App() {
   const route = useRoute();
@@ -61,6 +63,7 @@ export function App() {
         </a>
         <div className="nav">
           {link('', 'Home', view === 'home')}
+          {link('story', 'The story', view === 'story')}
           <div className="nav-label">Trace</div>
           {traceId && link(`t/${tid}/overview`, 'Diagnostics', view === 'overview', 'O')}
           {traceId && link(`t/${tid}/instant`, 'Critical instant', view === 'instant', 'N')}
@@ -81,7 +84,7 @@ export function App() {
         </div>
       </nav>
       <main className="main" id="main">
-        {view !== 'home' && (
+        {view !== 'home' && view !== 'story' && (
           <div className="topbar">
             <label className="sr-only" htmlFor="trace-pick">Trace</label>
             <select
@@ -130,6 +133,11 @@ export function App() {
         {view === 'compare' && <Compare traces={list} q={route.q} />}
         {view === 'traces' && <Library traces={traces} reload={reload} readOnly={readOnly} inBrowser={inBrowser} />}
         {view === 'capture' && <Capture />}
+        {view === 'story' && (
+          <Suspense fallback={<div className="page"><Loading label="Opening the story" /></div>}>
+            <Story />
+          </Suspense>
+        )}
       </main>
     </div>
   );
