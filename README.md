@@ -4,7 +4,7 @@
 
 Critical Instant turns QNX 8.0 kernel traces into answers. Wrap a deadline-bound code path in two probe macros, capture with the stock `tracelogger`, and Critical Instant tells you every time the budget was missed, the exact window it happened in, and which threads held the CPUs instead — with evidence you can click through, not a guess.
 
-**[Try it in your browser](https://duongnq2798.github.io/critical-instant/)** (no install; the engine runs in the page, and a trace you add is never uploaded) · **[2½-minute video](https://youtu.be/FlAQcQXjk68)** · **[Codelab](docs/guides/CODELAB.md)**
+**[Try it in your browser](https://duongnq2798.github.io/critical-instant/)** (no install; the engine runs in the page, and a trace you add is never uploaded) · **[2½-minute video](https://youtu.be/TiynrWnOpB8)** · **[Codelab](docs/guides/CODELAB.md)**
 
 On a real QNX 8.0 capture ([how it was captured](docs/evidence/QNX_CAPTURE.md)):
 
