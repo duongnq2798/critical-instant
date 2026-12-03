@@ -43,7 +43,7 @@ The project is already named after a concept from real-time theory. Liu and Layl
 
 `criticalInstant` considers fully observed over-budget instances of the span: no unobserved time inside, the same filter as `missContention`. It picks the one where the most distinct application threads at or above the victim's priority ran while the victim was READY. Kernel threads of `procnto` (clock, IPI, idle) are not counted, because they run in every cycle; they still appear on the inner orbit and in the ledger. Ties go to the instance with the most READY time, then to the earliest. The view states the rule ("the miss where the most application threads at or above control's priority ran while it waited: 3") and offers "longest miss" as a second choice.
 
-On the real regression capture, this picks the 3,555.1 µs cycle (8.9× the 400 µs budget), in which `control` was READY for 2,108.8 µs and `sensor`, `load1` and `load2` all ran. It is one of 17 misses where all three ran, and the 8th longest of 407 fully observed misses.
+On the real regression capture, this picks the 3,555.1 µs cycle (8.9× the 400 µs budget), in which `control` was READY for 2,108.8 µs and `sensor`, `load1` and `load2` all ran. It is one of 24 misses where all three ran, and the 8th longest of 407 fully observed misses.
 
 Other rules were measured and rejected:
 - "Longest time with every CPU held by an equal- or higher-priority thread" picks a cycle dominated by the kernel's own clock and IPI threads, which is likely a hypervisor artefact.
@@ -136,7 +136,7 @@ Copy rules: names of threads are in the serif italic (star-chart labels), number
 ## Testing
 
 - **Engine (`node:test`, real captures):**
-  - `criticalInstant` on the regression capture picks the 3,555.1 µs cycle with `sensor`, `load1` and `load2` (3 application threads; 17 misses have all three).
+  - `criticalInstant` on the regression capture picks the 3,555.1 µs cycle with `sensor`, `load1` and `load2` (3 application threads; 24 misses have all three).
   - Its ledger matches `whoRan` over the victim's READY intervals within 1 µs: sensor 1,375.4 µs, load2 835.1 µs, load1 598.4 µs, clock_cpu_0 105.1 µs, clock_cpu_1 70.8 µs, idle_cpu_0 1,047.0 µs.
   - `inBaseline` is false for load1 and load2.
   - On the baseline capture, no thread is marked new.

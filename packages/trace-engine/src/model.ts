@@ -299,8 +299,8 @@ function linkNestedMessages(messages: MessageExchange[], pulseReceives: { key: s
   }
 }
 
-/** Threads (non-idle) that ran on any CPU during [a, b], with overlap time. */
-export function whoRan(model: TraceModel, a: number, b: number, exclude?: string): { key: string; ns: number; cpus: number[] }[] {
+/** Threads that ran on any CPU during [a, b], with overlap time. Idle threads are left out unless includeIdle. */
+export function whoRan(model: TraceModel, a: number, b: number, exclude?: string, includeIdle = false): { key: string; ns: number; cpus: number[] }[] {
   const acc = new Map<string, { ns: number; cpus: Set<number> }>();
   for (const list of model.runByCpu) {
     // binary search first slice ending after a
@@ -318,7 +318,7 @@ export function whoRan(model: TraceModel, a: number, b: number, exclude?: string
       const ov = Math.min(b, s.end) - Math.max(a, s.start);
       if (ov <= 0 || s.key === exclude) continue;
       const th = model.threads.get(s.key);
-      if (th?.idle) continue;
+      if (th?.idle && !includeIdle) continue;
       const cur = acc.get(s.key) ?? { ns: 0, cpus: new Set<number>() };
       cur.ns += ov;
       cur.cpus.add(s.cpu);
