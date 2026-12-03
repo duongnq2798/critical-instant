@@ -3,8 +3,9 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { InstantScene } from '../api.ts';
+import type { Body } from './orreryGeom.ts';
 import { fmtInt } from '../lib.tsx';
-import { C, RAD, VIEW, arcPath, crankStep, describe, endWord, layout, limbTicks, ledgerAt, onCpu, peakTime, pol, shortName, skyBudgetRadius, skyPoint, slowdown, stateAt, timeAngle, victimCaption } from './orreryGeom.ts';
+import { C, RAD, VIEW, arcPath, armTagSpot, crankStep, hubCaptionBox, describe, endWord, labelBoxes, labelSpot, layout, limbTicks, ledgerAt, onCpu, peakTime, pol, shortName, skyBudgetRadius, skyPoint, slowdown, stateAt, timeAngle, victimCaption } from './orreryGeom.ts';
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const us = (ns: number) => (ns / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -145,12 +146,13 @@ function Arm({ cpu, r, a, empty }: { cpu: number; r: number; a: number; empty: b
   );
 }
 
-/** The CPU number near the end of its arm, drawn above the bodies so no label hides it. */
-function ArmTag({ cpu, r, a, empty }: { cpu: number; r: number; a: number; empty: boolean }) {
-  const [tx, ty] = pol(empty ? 44 : Math.max(44, r - 34), a);
+/** The CPU number on its arm, drawn above the bodies and kept clear of every name and caption. */
+function ArmTag({ cpu, a, body, avoid }: { cpu: number; a: number; body: Body | undefined; avoid: Parameters<typeof armTagSpot>[3] }) {
+  const text = body ? `CPU ${cpu}` : `CPU ${cpu} · none`;
+  const [tx, ty] = armTagSpot(body, a, text, avoid);
   return (
     <text x={tx} y={ty + 4} textAnchor="middle" className="orr-mono-s orr-arm-tag orr-halo-text">
-      {empty ? `CPU ${cpu} · none` : `CPU ${cpu}`}
+      {text}
     </text>
   );
 }
@@ -160,13 +162,14 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
   const arms = (mode === 'sky' ? [] : Array.from({ length: scene.trace.cpus }, (_, c) => c)).map((cpu) => {
     const t = onCpu(scene, cpu, x);
     const b = t ? lay.bodies.find((q) => q.key === t.key) : undefined;
-    return { cpu, r: b?.r ?? 34, a: b?.a ?? (cpu * 360) / scene.trace.cpus, empty: !b };
+    return { cpu, r: b?.r ?? 34, a: b?.a ?? (cpu * 360) / scene.trace.cpus, empty: !b, body: b };
   });
   const peakDesc = useMemo(() => describe(scene, peakTime(scene)), [scene]);
   const victim = scene.threads.find((t) => t.key === scene.span.victim)!;
   const timed = mode !== 'sky';
   const rec = victim.iv.filter((i) => i[2] === 'RUNNING' || i[2] === 'READY');
   const caption = victimCaption(scene);
+  const avoid = useMemo(() => [...labelBoxes(lay.bodies, caption).map((q) => q.box), hubCaptionBox()], [lay, caption]);
   const [hx0, hy0] = pol(RAD.limb - 18, timeAngle(scene, x));
   const [hx1, hy1] = pol(RAD.limb + 18, timeAngle(scene, x));
   // Three layers, so a frame repaints only what moved: the sky and the limb never change (underneath, rasterised
@@ -212,16 +215,7 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
         const t = scene.threads.find((q) => q.key === b.key)!;
         const st = timed ? stateAt(t, x)?.[2] : undefined;
         const [px, py] = pol(b.r, b.a);
-        // Labels go outward, except on the outermost rings, where they turn inward so they never cross the limb.
-        const inward = b.r >= 230;
-        const [lx, ly] = pol(inward ? b.r - 22 : b.r + (b.r < 120 ? 26 : 30), b.a);
-        const sin = Math.sin((b.a * Math.PI) / 180) * (inward ? -1 : 1);
-        const cos = Math.cos((b.a * Math.PI) / 180) * (inward ? -1 : 1);
-        const anchor = b.victim ? 'middle' : sin > 0.3 ? 'start' : sin < -0.3 ? 'end' : 'middle';
-        // Captions stack away from the body: above the name at the top of the dial, below it elsewhere.
-        const up = !b.victim && cos > 0.5;
-        const [nx, ny] = b.victim ? [px, py - 26] : [lx, up ? ly : ly + 5];
-        const capY = b.victim ? py + 36 : up ? ly - 22 : ly + 19;
+        const { nx, ny, anchor, capX, capY } = labelSpot(b);
         const isNew = b.inBaseline === false;
         const kernelOnly = b.kernel && !b.idle;
         return (
@@ -237,12 +231,12 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
               </text>
             )}
             {isNew && (
-              <text x={b.victim ? px : lx} y={capY} textAnchor={anchor} className="orr-mono-s is-crit orr-halo-text">
+              <text x={capX} y={capY} textAnchor={anchor} className="orr-mono-s is-crit orr-halo-text">
                 NEW IN THIS BUILD
               </text>
             )}
             {b.victim && caption && (
-              <text x={b.victim ? px : lx} y={capY} textAnchor={anchor} className="orr-mono-s orr-halo-text">
+              <text x={capX} y={capY} textAnchor={anchor} className="orr-mono-s orr-halo-text">
                 {caption}
               </text>
             )}
@@ -250,7 +244,7 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
         );
       })}
       {arms.map((p) => (
-        <ArmTag key={p.cpu} {...p} />
+        <ArmTag key={p.cpu} cpu={p.cpu} a={p.a} body={p.body} avoid={avoid} />
       ))}
     </svg>
     {timed && (

@@ -262,3 +262,71 @@ export function limbTicks(scene: InstantScene): { step: number; major: number } 
   const step = [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw)!;
   return { step, major: step * 5 };
 }
+
+export type Anchor = 'start' | 'middle' | 'end';
+/** Where a body's name and caption go. Labels go outward, except on the outermost rings, where they turn inward
+ *  so they never cross the limb; captions stack above the name at the top of the dial, below it elsewhere. */
+export function labelSpot(b: Body): { nx: number; ny: number; anchor: Anchor; capX: number; capY: number } {
+  const [px, py] = pol(b.r, b.a);
+  const inward = b.r >= 230;
+  const [lx, ly] = pol(inward ? b.r - 22 : b.r + (b.r < 120 ? 26 : 30), b.a);
+  const sin = Math.sin((b.a * Math.PI) / 180) * (inward ? -1 : 1);
+  const cos = Math.cos((b.a * Math.PI) / 180) * (inward ? -1 : 1);
+  const anchor: Anchor = b.victim ? 'middle' : sin > 0.3 ? 'start' : sin < -0.3 ? 'end' : 'middle';
+  const up = !b.victim && cos > 0.5;
+  return {
+    nx: b.victim ? px : lx,
+    ny: b.victim ? py - 26 : up ? ly : ly + 5,
+    anchor,
+    capX: b.victim ? px : lx,
+    capY: b.victim ? py + 36 : up ? ly - 22 : ly + 19,
+  };
+}
+
+// Text boxes in view units, estimated from the CSS sizes (.orr-name 19 px italic serif, .orr-mono-s 11 px mono
+// with .06em tracking), generous rather than tight.
+type Box = [number, number, number, number];
+function textBox(x: number, y: number, w: number, asc: number, desc: number, anchor: Anchor): Box {
+  const x0 = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+  return [x0 - 2, y - asc - 2, x0 + w + 2, y + desc + 2];
+}
+const monoW = (s: string) => s.length * 7.4;
+/** The box of an arm tag whose spot is (x, y); the text baseline sits 4 units below the spot. */
+export const tagBox = (x: number, y: number, text: string): Box => textBox(x, y + 4, monoW(text), 9, 3, 'middle');
+
+/** Every visible name and caption box: kernel threads carry no visible name, new threads and the victim a caption. */
+export function labelBoxes(bodies: Body[], victimCaption: string | null): { text: string; box: Box }[] {
+  const out: { text: string; box: Box }[] = [];
+  for (const b of bodies) {
+    const s = labelSpot(b);
+    if (!(b.kernel && !b.idle)) out.push({ text: b.name, box: textBox(s.nx, s.ny, b.name.length * 9.5, 15, 5, s.anchor) });
+    const cap = b.inBaseline === false ? 'NEW IN THIS BUILD' : b.victim ? victimCaption : null;
+    if (cap) out.push({ text: cap, box: textBox(s.capX, s.capY, monoW(cap), 9, 3, s.anchor) });
+  }
+  return out;
+}
+
+/** Where an arm's CPU tag goes: on the arm, just inside the body it points at, slid further in while it would
+ *  sit on a name or caption (a name on an outer ring is drawn inward, along the arm). Empty arms: near the hub. */
+export function armTagSpot(target: Body | undefined, a: number, text: string, avoid: Box[]): [number, number] {
+  const at = (r: number, dy: number): [number, number] => {
+    const [x, y] = pol(r, a);
+    return [x, y + dy];
+  };
+  const clear = ([x, y]: [number, number]) => {
+    const t = tagBox(x, y, text);
+    return avoid.every((q) => Math.min(t[2], q[2]) <= Math.max(t[0], q[0]) || Math.min(t[3], q[3]) <= Math.max(t[1], q[1]));
+  };
+  // On the arm first: the preferred spot, then inward to the hub, then outward up to the body's lens (or a little
+  // past an empty arm). Only if the whole arm is covered does the tag step just above or below it.
+  const r0 = target ? Math.max(44, target.r - 34) : 44;
+  const rMax = target ? Math.max(r0, target.r - 16) : 120;
+  for (const dy of [0, -14, 14, -24, 24]) {
+    for (let r = r0; r >= 44; r -= 4) if (clear(at(r, dy))) return at(r, dy);
+    for (let r = r0 + 4; r <= rMax; r += 4) if (clear(at(r, dy))) return at(r, dy);
+  }
+  return at(r0, 0);
+}
+
+/** The "procnto · microkernel" caption under the hub (baseline at C + 46). */
+export const hubCaptionBox = (): Box => textBox(C, C + 46, monoW('procnto · microkernel'), 9, 3, 'middle');

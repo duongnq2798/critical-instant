@@ -136,3 +136,35 @@ test('limb ticks scale with the window: about 60 ticks and at most 12 labels', (
     assert.ok(span / step >= 20, `${ns}: too few ticks`);
   }
 });
+
+test('a CPU tag never sits on a thread name or caption, whichever body its arm points at', async () => {
+  const { armTagSpot, labelBoxes, tagBox } = await import('../src/components/orreryGeom.ts');
+  const lay = layout(scene);
+  const boxes = labelBoxes(lay.bodies, victimCaption(scene));
+  const hit = (a: number[], b: number[]) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 0 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 0;
+  for (const b of lay.bodies) {
+    if (b.kernel && !b.idle) continue;
+    for (const cpu of [0, 1]) {
+      const text = `CPU ${cpu}`;
+      const [x, y] = armTagSpot(b, b.a, text, boxes.map((q) => q.box));
+      for (const q of boxes) assert.ok(!hit(tagBox(x, y, text), q.box), `${text} on ${b.name} hits "${q.text}"`);
+    }
+  }
+});
+
+test('a CPU tag stays off the hub caption, for kernel targets and empty arms at every angle an arm can take', async () => {
+  const { armTagSpot, hubCaptionBox, labelBoxes, tagBox } = await import('../src/components/orreryGeom.ts');
+  const lay = layout(scene);
+  const avoid = [...labelBoxes(lay.bodies, victimCaption(scene)).map((q) => q.box), hubCaptionBox()];
+  const hit = (a: number[], b: number[]) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 0 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 0;
+  for (const b of lay.bodies) {
+    const [x, y] = armTagSpot(b, b.a, 'CPU 0', avoid);
+    assert.ok(!hit(tagBox(x, y, 'CPU 0'), hubCaptionBox()), `CPU 0 on ${b.name} hits the hub caption`);
+  }
+  // An empty arm points at c × 360 / CPUs (layout only), for 1 to 8 CPUs.
+  for (let n = 1; n <= 8; n++) for (let c = 0; c < n; c++) {
+    const a = (c * 360) / n;
+    const [x, y] = armTagSpot(undefined, a, `CPU ${c} · none`, avoid);
+    for (const q of avoid) assert.ok(!hit(tagBox(x, y, `CPU ${c} · none`), q), `empty arm ${c} of ${n} at ${a}° hits a label`);
+  }
+});
