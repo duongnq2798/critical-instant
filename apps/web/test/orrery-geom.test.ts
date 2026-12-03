@@ -168,3 +168,36 @@ test('a CPU tag stays off the hub caption, for kernel targets and empty arms at 
     for (const q of avoid) assert.ok(!hit(tagBox(x, y, `CPU ${c} · none`), q), `empty arm ${c} of ${n} at ${a}° hits a label`);
   }
 });
+
+test('no thread dot, with its READY halo or an arm lens, touches the hub caption or a ring label', async () => {
+  const { fixedLabelBoxes } = await import('../src/components/orreryGeom.ts');
+  const lay = layout(scene);
+  const boxes = fixedLabelBoxes(lay);
+  assert.ok(boxes.some((q) => /procnto/.test(q.text)) && boxes.some((q) => /KERNEL/.test(q.text)), 'hub caption and kernel ring label are both measured');
+  for (const b of lay.bodies) {
+    const [x, y] = pol(b.r, b.a);
+    const rad = b.victim ? 17 : 15; // the READY halo (12) or, when an arm points here, its lens (15)
+    for (const q of boxes) {
+      const dx = Math.max(q.box[0] - x, 0, x - q.box[2]);
+      const dy = Math.max(q.box[1] - y, 0, y - q.box[3]);
+      assert.ok(Math.hypot(dx, dy) >= rad, `${b.name} (${b.a.toFixed(0)}°) touches "${q.text}"`);
+    }
+  }
+});
+
+test("a CPU tag stays off every thread's dot and keeps 3 units clear of the lens ring (r 15) of the thread its arm points at", async () => {
+  const { armTagSpot, tagObstacles, tagBox } = await import('../src/components/orreryGeom.ts');
+  const lay = layout(scene);
+  const avoid = tagObstacles(lay, victimCaption(scene));
+  const touches = (t: number[], x: number, y: number, rad: number) => Math.hypot(Math.max(t[0] - x, 0, x - t[2]), Math.max(t[1] - y, 0, y - t[3])) < rad;
+  const check = (target: (typeof lay.bodies)[number] | undefined, a: number, text: string) => {
+    const [x, y] = armTagSpot(target, a, text, avoid);
+    const t = tagBox(x, y, text);
+    for (const b of lay.bodies) {
+      const [bx, by] = pol(b.r, b.a);
+      assert.ok(!touches(t, bx, by, b === target ? 18 : b.victim ? 13 : 8), `${text} → ${target?.name ?? 'none'} touches ${b === target ? 'the lens of ' : ''}${b.name}`);
+    }
+  };
+  for (const b of lay.bodies) for (const cpu of [0, 1]) check(b, b.a, `CPU ${cpu}`);
+  for (let n = 1; n <= 8; n++) for (let c = 0; c < n; c++) check(undefined, (c * 360) / n, `CPU ${c} · none`);
+});

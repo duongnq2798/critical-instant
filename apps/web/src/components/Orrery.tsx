@@ -5,7 +5,7 @@ import type { ReactElement } from 'react';
 import type { InstantScene } from '../api.ts';
 import type { Body } from './orreryGeom.ts';
 import { fmtInt } from '../lib.tsx';
-import { C, RAD, VIEW, arcPath, armTagSpot, crankStep, hubCaptionBox, describe, endWord, labelBoxes, labelSpot, layout, limbTicks, ledgerAt, onCpu, peakTime, pol, shortName, skyBudgetRadius, skyPoint, slowdown, stateAt, timeAngle, victimCaption } from './orreryGeom.ts';
+import { C, RAD, VIEW, arcPath, armTagSpot, crankStep, describe, HUB_LINES, ringLabelLines, tagObstacles, endWord, labelSpot, layout, limbTicks, ledgerAt, onCpu, peakTime, pol, shortName, skyBudgetRadius, skyPoint, slowdown, stateAt, timeAngle, victimCaption } from './orreryGeom.ts';
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const us = (ns: number) => (ns / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -169,7 +169,7 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
   const timed = mode !== 'sky';
   const rec = victim.iv.filter((i) => i[2] === 'RUNNING' || i[2] === 'READY');
   const caption = victimCaption(scene);
-  const avoid = useMemo(() => [...labelBoxes(lay.bodies, caption).map((q) => q.box), hubCaptionBox()], [lay, caption]);
+  const avoid = useMemo(() => tagObstacles(lay, caption), [lay, caption]);
   const [hx0, hy0] = pol(RAD.limb - 18, timeAngle(scene, x));
   const [hx1, hy1] = pol(RAD.limb + 18, timeAngle(scene, x));
   // Three layers, so a frame repaints only what moved: the sky and the limb never change (underneath, rasterised
@@ -191,7 +191,11 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
             <circle cx={C} cy={C} r={b.r} className={b.id === 'idle' ? 'orr-orbit is-idle' : 'orr-orbit'} />
             {b.id !== 'idle' && (
               <text x={lx} y={ly + 14} textAnchor="middle" className="orr-ring-l">
-                {b.label}
+                {ringLabelLines(b.label).map((t, i) => (
+                  <tspan key={i} x={lx} dy={i ? 12 : 0}>
+                    {t}
+                  </tspan>
+                ))}
               </text>
             )}
           </g>
@@ -204,8 +208,12 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
           return <line key={i} x1={x0} y1={y0} x2={x1} y2={y1} />;
         })}
         <circle cx={C} cy={C} r={12} />
-        <text x={C} y={C + 46} textAnchor="middle" className="orr-mono-s">
-          procnto · microkernel
+        <text textAnchor="middle" className="orr-mono-s">
+          {HUB_LINES.map((l) => (
+            <tspan key={l.text} x={C} y={l.y}>
+              {l.text}
+            </tspan>
+          ))}
         </text>
       </g>
       {arms.map((p) => (

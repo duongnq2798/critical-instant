@@ -313,9 +313,11 @@ export function armTagSpot(target: Body | undefined, a: number, text: string, av
     const [x, y] = pol(r, a);
     return [x, y + dy];
   };
+  // The lens ring (r = 15) drawn around the thread the arm points at is an obstacle too, with 3 units to spare.
+  const all = target ? [...avoid, disc(...pol(target.r, target.a), 18)] : avoid;
   const clear = ([x, y]: [number, number]) => {
     const t = tagBox(x, y, text);
-    return avoid.every((q) => Math.min(t[2], q[2]) <= Math.max(t[0], q[0]) || Math.min(t[3], q[3]) <= Math.max(t[1], q[1]));
+    return all.every((q) => Math.min(t[2], q[2]) <= Math.max(t[0], q[0]) || Math.min(t[3], q[3]) <= Math.max(t[1], q[1]));
   };
   // On the arm first: the preferred spot, then inward to the hub, then outward up to the body's lens (or a little
   // past an empty arm). Only if the whole arm is covered does the tag step just above or below it.
@@ -328,5 +330,36 @@ export function armTagSpot(target: Body | undefined, a: number, text: string, av
   return at(r0, 0);
 }
 
-/** The "procnto · microkernel" caption under the hub (baseline at C + 46). */
-export const hubCaptionBox = (): Box => textBox(C, C + 46, monoW('procnto · microkernel'), 9, 3, 'middle');
+// Labels near the hub are stacked on two narrow lines: one wide line would block the kernel ring, whose dots
+// sit 360/n degrees apart at r = RAD.kernel.
+/** The caption under the hub, one entry per line (baselines). */
+export const HUB_LINES: { text: string; y: number }[] = [
+  { text: 'procnto', y: C + 40 },
+  { text: 'microkernel', y: C + 53 },
+];
+/** A ring label as drawn, one entry per line: the kernel ring's "KERNEL · PRIO a–b" goes on two lines. */
+export const ringLabelLines = (label: string): string[] => (label.startsWith('KERNEL · ') ? ['KERNEL', label.slice('KERNEL · '.length)] : [label]);
+const ringW = (s: string) => s.length * 7.6;
+/** The box around the whole hub caption. */
+export const hubCaptionBox = (): Box => {
+  const bs = HUB_LINES.map((l) => textBox(C, l.y, monoW(l.text), 9, 3, 'middle'));
+  return [Math.min(...bs.map((b) => b[0])), bs[0][1], Math.max(...bs.map((b) => b[2])), bs[bs.length - 1][3]];
+};
+
+/** Ring labels and the hub caption, as drawn: one box per line of text. */
+export function fixedLabelBoxes(lay: { bands: Band[]; labelAngle: number }): { text: string; box: Box }[] {
+  const out = HUB_LINES.map((l) => ({ text: l.text, box: textBox(C, l.y, monoW(l.text), 9, 3, 'middle') }));
+  for (const b of lay.bands) {
+    if (b.id === 'idle') continue;
+    const [lx, ly] = pol(b.r, lay.labelAngle);
+    ringLabelLines(b.label).forEach((t, i) => out.push({ text: t, box: textBox(lx, ly + 14 + i * 12, ringW(t), 8, 3, 'middle') }));
+  }
+  return out;
+}
+
+const disc = (x: number, y: number, r: number): Box => [x - r, y - r, x + r, y + r];
+/** Everything a CPU tag must stay off: names, captions, ring labels, the hub caption and every thread's dot. */
+export function tagObstacles(lay: { bodies: Body[]; bands: Band[]; labelAngle: number }, victimCaption: string | null): Box[] {
+  const dots = lay.bodies.map((b) => disc(...pol(b.r, b.a), b.victim ? 13 : 8));
+  return [...labelBoxes(lay.bodies, victimCaption).map((q) => q.box), ...fixedLabelBoxes(lay).map((q) => q.box), ...dots];
+}
