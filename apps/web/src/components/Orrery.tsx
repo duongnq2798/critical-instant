@@ -62,6 +62,13 @@ const Sky = memo(function Sky({ scene }: { scene: InstantScene }) {
   const at = ((scene.instance.start - scene.trace.start) / D) * 360;
   const [px0, py0] = pol(RAD.sky0 - 4, at);
   const [px1, py1] = pol(RAD.sky1 + 8, at);
+  const dots = { ok: '', over: '' };
+  for (const [s, d] of scene.sky) {
+    const [x, y] = skyPoint(scene, s, d);
+    const over = budget != null && d * 1000 > budget;
+    const r = over ? 1.5 : 1.05;
+    dots[over ? 'over' : 'ok'] += `M${(x - r).toFixed(1)},${y.toFixed(1)}a${r},${r} 0 1 0 ${2 * r},0a${r},${r} 0 1 0 ${-2 * r},0`;
+  }
   return (
     <g className="orr-sky" aria-hidden="true">
       {scene.gaps
@@ -69,11 +76,9 @@ const Sky = memo(function Sky({ scene }: { scene: InstantScene }) {
         .map(([a, b], i) => (
           <path key={i} d={arcPath((RAD.sky0 + RAD.sky1) / 2, ((a * 1000) / D) * 360, ((b * 1000) / D) * 360)} className="orr-gap" strokeWidth={RAD.sky1 - RAD.sky0} />
         ))}
-      {scene.sky.map(([s, d], i) => {
-        const [x, y] = skyPoint(scene, s, d);
-        const over = budget != null && d * 1000 > budget;
-        return <circle key={i} cx={x} cy={y} r={over ? 1.5 : 1.05} className={over ? 'orr-dot-over' : 'orr-dot'} />;
-      })}
+      {/* one path per kind, not one element per run: ~3,000 elements would each be a paint chunk on every frame */}
+      <path d={dots.ok} className="orr-dot" />
+      <path d={dots.over} className="orr-dot-over" />
       {br && <circle cx={C} cy={C} r={br} className="orr-sky-budget" />}
       {scene.sky.length > 0 && <line x1={px0} y1={py0} x2={px1} y2={py1} className="orr-pointer" />}
     </g>
@@ -166,22 +171,18 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
   const missed = scene.span.budgetNs != null && scene.instance.durationNs > scene.span.budgetNs;
   const [hx0, hy0] = pol(RAD.limb - 18, timeAngle(scene, x));
   const [hx1, hy1] = pol(RAD.limb + 18, timeAngle(scene, x));
+  // Three layers, so a frame repaints only what moved: the sky and the limb never change (underneath, rasterised
+  // once); bodies, names and arms change only when a thread changes state; the recorded arcs and the hand move
+  // every frame (on top, alone; they live on the limb, outside every body and label).
   return (
+    <div className="orr-layers">
+    <svg className={`orr orr-${mode} orr-bg`} viewBox={`0 0 ${VIEW} ${VIEW}`} aria-hidden="true">
+      <Sky scene={scene} />
+      {timed && <Limb scene={scene} />}
+    </svg>
     <svg className={`orr orr-${mode}`} viewBox={`0 0 ${VIEW} ${VIEW}`} role="img" aria-label={title}>
       <title>{title}</title>
       <desc>{peakDesc}</desc>
-      <Sky scene={scene} />
-      {timed && <Limb scene={scene} />}
-      {timed &&
-        rec.map((i, k) => {
-          const a = Math.max(i[0], scene.windowNs[0]);
-          const b = Math.min(i[1], x);
-          return b > a ? <path key={k} d={arcPath(RAD.limb, timeAngle(scene, a), timeAngle(scene, b))} className={i[2] === 'RUNNING' ? 'orr-rec-run' : 'orr-rec-ready'} /> : null;
-        })}
-      {timed && scene.span.budgetNs != null && x > scene.span.budgetNs && (
-        <path d={arcPath(RAD.limb + 18, timeAngle(scene, scene.span.budgetNs), timeAngle(scene, Math.min(x, scene.instance.durationNs)))} className="orr-miss" />
-      )}
-      {timed && <line x1={hx0} y1={hy0} x2={hx1} y2={hy1} className="orr-hand" />}
       {lay.bands.map((b) => {
         const [lx, ly] = pol(b.r, lay.labelAngle);
         return (
@@ -222,7 +223,7 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
         // Captions stack away from the body: above the name at the top of the dial, below it elsewhere.
         const up = !b.victim && cos > 0.5;
         const [nx, ny] = b.victim ? [px, py - 26] : [lx, up ? ly : ly + 5];
-        const capY = b.victim ? py + 36 : up ? ly - 16 : ly + 19;
+        const capY = b.victim ? py + 36 : up ? ly - 22 : ly + 19;
         const isNew = b.inBaseline === false;
         const kernelOnly = b.kernel && !b.idle;
         return (
@@ -238,12 +239,12 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
               </text>
             )}
             {isNew && (
-              <text x={b.victim ? px : lx} y={capY} textAnchor={anchor} className="orr-mono-s is-crit">
+              <text x={b.victim ? px : lx} y={capY} textAnchor={anchor} className="orr-mono-s is-crit orr-halo-text">
                 NEW IN THIS BUILD
               </text>
             )}
             {b.victim && (
-              <text x={b.victim ? px : lx} y={capY} textAnchor={anchor} className="orr-mono-s">
+              <text x={b.victim ? px : lx} y={capY} textAnchor={anchor} className="orr-mono-s orr-halo-text">
                 {missed ? 'MISSED ITS DEADLINE' : 'WAITED FOR A CPU'}
               </text>
             )}
@@ -254,6 +255,21 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
         <ArmTag key={p.cpu} {...p} />
       ))}
     </svg>
+    {timed && (
+    <svg className={`orr orr-${mode} orr-live`} viewBox={`0 0 ${VIEW} ${VIEW}`} aria-hidden="true">
+      {timed &&
+        rec.map((i, k) => {
+          const a = Math.max(i[0], scene.windowNs[0]);
+          const b = Math.min(i[1], x);
+          return b > a ? <path key={k} d={arcPath(RAD.limb, timeAngle(scene, a), timeAngle(scene, b))} className={i[2] === 'RUNNING' ? 'orr-rec-run' : 'orr-rec-ready'} /> : null;
+        })}
+      {timed && scene.span.budgetNs != null && x > scene.span.budgetNs && (
+        <path d={arcPath(RAD.limb + 18, timeAngle(scene, scene.span.budgetNs), timeAngle(scene, Math.min(x, scene.instance.durationNs)))} className="orr-miss" />
+      )}
+      {timed && <line x1={hx0} y1={hy0} x2={hx1} y2={hy1} className="orr-hand" />}
+    </svg>
+    )}
+    </div>
   );
 }
 
@@ -340,7 +356,7 @@ export function OrreryLedger({ scene, x }: { scene: InstantScene; x: number }) {
               {t.inBaseline === false ? <span className="orr-tag">new in this build</span> : <span />}
               <span className="ledger orr-ledger-v">{us(v)} µs</span>
               <span className="orr-bar" aria-hidden="true">
-                <i style={{ width: `${(v / max) * 100}%` }} />
+                <i style={{ transform: `scaleX(${v / max})` }} />
               </span>
               {t.idle && <span className="orr-note">An idle thread ran while {vname} was READY. The trace does not record why.</span>}
             </li>
