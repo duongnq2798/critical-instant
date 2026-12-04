@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { buildStory } from '../scripts/story-data.ts';
-import { fmtMetric, landing, landingSentence, noiseBand, perHundred, placement, runOf } from '../src/storyModel.ts';
+import { MINI, fmtMetric, landing, landingSentence, miniAngles, miniRings, noiseBand, perHundred, placement, runOf } from '../src/storyModel.ts';
 import type { StoryData } from '../src/storyModel.ts';
 
 const file = new URL('../public/story/three-runs.json', import.meta.url);
@@ -57,4 +57,22 @@ test('formatting', () => {
   assert.equal(fmtMetric(29_768_600, 'ms'), '29.8 ms');
   assert.equal(fmtMetric(2_800_206, 'us'), '2,800 µs');
   assert.equal(perHundred({ ...runOf(committed, 'baseline'), misses: 7, runs: 100 }), 7);
+});
+
+test('the priority maps: one ring scale for all three runs, control on the same ring, the load moves outward past it', () => {
+  const runs = [runOf(committed, 'baseline'), runOf(committed, 'regression'), runOf(committed, 'fix')];
+  const rings = miniRings(runs);
+  assert.deepEqual(rings.map((r) => r.prio), [254, 55, 50, 45, 10]);
+  const r = (p: number) => rings.find((x) => x.prio === p)!.r;
+  const load = (role: 'regression' | 'fix') => runOf(committed, role).map.find((b) => b.name === 'load1')!;
+  assert.ok(r(load('regression').prio) < r(50), 'regression: load sits inside control\'s ring (goes first)');
+  assert.ok(r(load('fix').prio) > r(50), 'fix: load sits outside control\'s ring');
+  assert.equal(load('regression').ahead, true);
+  assert.equal(load('fix').ahead, false);
+  assert.equal(load('fix').isNew, true);
+  assert.deepEqual(runOf(committed, 'baseline').map.filter((b) => b.ahead).map((b) => b.name).sort(), ['devb-eide', 'sensor']);
+  const a = miniAngles(runs);
+  assert.equal(a.get('control'), 270);
+  // every angle stays out of the ring labels' sector
+  for (const [n, deg] of a) assert.ok(Math.abs(((deg - MINI.labelAngle + 540) % 360) - 180) >= 50, `${n} at ${deg}°`);
 });

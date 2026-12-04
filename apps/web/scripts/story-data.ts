@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { analyzeTrace, compareAnalyses, criticalInstant, missContention, parseTraceText } from '../../../packages/trace-engine/src/index.ts';
-import type { StoryData, StoryRole, StoryRun } from '../src/storyModel.ts';
+import type { StoryBody, StoryData, StoryRole, StoryRun } from '../src/storyModel.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../../..');
@@ -31,6 +31,8 @@ export function buildStory(): StoryData {
   const load = (f: string) => analyzeTrace(parseTraceText(gunzipSync(readFileSync(resolve(ROOT, 'examples/traces', f))).toString('utf8')));
   const loaded = new Map(RUNS.map((r) => [r.role, load(r.file)]));
   const base = loaded.get('baseline')!;
+  const baseSpan = base.analysis.spans.find((s) => s.name === SPAN)!;
+  const baseNames = new Set(base.analysis.threads.filter((t) => pid(t.key) === pid(baseSpan.thread)).map((t) => short(t.label)));
   const runs: StoryRun[] = RUNS.map((r) => {
     const { analysis: a, model } = loaded.get(r.role)!;
     const span = a.spans.find((s) => s.name === SPAN);
@@ -44,6 +46,16 @@ export function buildStory(): StoryData {
     const row = (c: (typeof ahead)[number]) => ({ name: short(c.label), prio: c.prio!, isNew: c.inBaseline === false, misses: c.misses, ns: c.ranNs });
     const sensor = a.threads.find((t) => bare(t.label) === 'instant-demo/sensor');
     if (!sensor) throw new Error(`${r.file}: no instant-demo/sensor thread`);
+    // The priority map: every thread of the victim's program, plus other programs' threads that went ahead of it.
+    const aheadNames = new Set(ahead.map((c) => short(c.label)));
+    const own = new Map<string, StoryBody>();
+    for (const t of a.threads) {
+      if (pid(t.key) !== pid(span.thread) || t.prio == null) continue;
+      const name = short(t.label);
+      if (!own.has(name)) own.set(name, { name, prio: t.prio, isNew: !baseNames.has(name), ahead: aheadNames.has(name), victim: t.key === span.thread, own: true });
+    }
+    const others = ahead.filter((c) => pid(c.key) !== pid(span.thread));
+    const map = [...own.values(), ...[...new Map(others.map((c) => [short(c.label), c])).values()].map((c): StoryBody => ({ name: short(c.label), prio: c.prio!, isNew: c.inBaseline === false, ahead: true, victim: false, own: false }))];
     return {
       id: r.id,
       role: r.role,
@@ -64,6 +76,7 @@ export function buildStory(): StoryData {
       othersAhead: ahead.filter((c) => pid(c.key) !== pid(span.thread)).map(row),
       victim: { name: short(victim.label), prio: victim.prio ?? 0 },
       worst: { readyNs: scene.readyNs, durationNs: scene.instance.durationNs },
+      map,
     };
   });
   const tolerance = 0.2;

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Glyph, Skeleton, fmtInt, useAsync } from '../lib.tsx';
 import { GLOSSARY, PlainTerm } from '../components/PlainTerm.tsx';
 import type { Term } from '../components/PlainTerm.tsx';
+import { PriorityMaps } from '../components/PriorityMap.tsx';
 import { METRICS, fmtMetric, landingSentence, metric, noiseBand, perHundred, runOf } from '../storyModel.ts';
 import type { StoryData, StoryRole, StoryRun } from '../storyModel.ts';
 
@@ -214,6 +215,7 @@ export function Story() {
         <p className="st-p">
           The fix keeps the same work but sets the background threads to priority {fix.loadPrio}, below the control loop's {fix.victim.prio}, and gives the sensor its old amount of work back. Now only {list(fix.ahead.map((a) => a.name))} goes ahead of the control loop, as in the baseline.
         </p>
+        <PriorityMaps runs={[base, reg, fix]} />
         <div className="st-queues">
           <Queue run={fix} scale={queueScale} />
         </div>

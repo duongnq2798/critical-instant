@@ -44,6 +44,20 @@ export interface StoryRun {
   victim: { name: string; prio: number };
   /** The critical instant (contention rule): how long the victim waited and how long the run took. */
   worst: { readyNs: number; durationNs: number };
+  /** The priority map: the victim's program, one entry per thread name, plus other programs' threads that went ahead. */
+  map: StoryBody[];
+}
+
+export interface StoryBody {
+  name: string;
+  prio: number;
+  /** No thread with this name in the first baseline's copy of the program. */
+  isNew: boolean;
+  /** Ran at or above the victim's priority while it waited, in a fully observed miss. */
+  ahead: boolean;
+  victim: boolean;
+  /** A thread of the victim's own program. */
+  own: boolean;
 }
 
 export interface StoryGate {
@@ -124,3 +138,23 @@ export const SHORT: Record<MetricKey, string> = {
   readyNs: "control's waiting time",
   sensorWaitP99Ns: "the sensor's wait",
 };
+
+/** The before/after priority maps share one scale, so the control loop's ring sits at the same radius in every map
+ *  and a thread that moved below it visibly moves outward. Radius = rank among every priority shown (layout only). */
+export const MINI = { r0: 30, r1: 100, labelAngle: 210 };
+
+export function miniRings(runs: StoryRun[]): { prio: number; r: number }[] {
+  const ps = [...new Set(runs.flatMap((r) => r.map.map((b) => b.prio)))].sort((p, q) => q - p);
+  return ps.map((prio, i) => ({ prio, r: ps.length === 1 ? (MINI.r0 + MINI.r1) / 2 : MINI.r0 + ((MINI.r1 - MINI.r0) * i) / (ps.length - 1) }));
+}
+
+/** One angle per thread name, the same in every map: the victim at 9 o'clock, the rest clockwise in the order they
+ *  first appear, ending at 5 o'clock so the ring labels at 7 o'clock stay clear. */
+export function miniAngles(runs: StoryRun[]): Map<string, number> {
+  const names: string[] = [];
+  const victim = runs[0]?.map.find((b) => b.victim)?.name;
+  if (victim) names.push(victim);
+  for (const r of runs) for (const b of r.map) if (!names.includes(b.name)) names.push(b.name);
+  const step = names.length > 1 ? 240 / (names.length - 1) : 0;
+  return new Map(names.map((n, i) => [n, (270 + i * step) % 360]));
+}
