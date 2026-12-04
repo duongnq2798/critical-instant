@@ -1,6 +1,6 @@
 // The orrery at its peak time, drawn on a canvas (for the PNG evidence card). Same geometry as the SVG.
 import type { InstantScene } from '../api.ts';
-import { C, RAD, layout, onCpu, peakTime, pol, skyBudgetRadius, skyPoint, stateAt, timeAngle } from './orreryGeom.ts';
+import { C, RAD, labelSpot, layout, onCpu, peakTime, pol, skyBudgetRadius, skyPoint, stateAt, timeAngle } from './orreryGeom.ts';
 
 export function drawOrrery(ctx: CanvasRenderingContext2D, scene: InstantScene, cx: number, cy: number, size: number, col: Record<string, string>) {
   const k = size / 820;
@@ -109,18 +109,20 @@ export function drawOrrery(ctx: CanvasRenderingContext2D, scene: InstantScene, c
       ctx.setLineDash([]);
     }
   }
-  // names last, with a paper halo, so arms never cross a word (kernel and idle threads stay unnamed, as on screen)
-  ctx.font = `italic 400 ${Math.round(20 * k * 1.6)}px 'Instrument Serif', Georgia, serif`;
-  ctx.textAlign = 'center';
+  // names last, with a paper halo, so arms never cross a word (kernel and idle threads stay unnamed, as on screen);
+  // placed by the same rule as on screen, so a name sits beside its body, never across its READY ring
+  ctx.font = `italic 400 ${Math.round(19 * k * 1.4)}px 'Instrument Serif', Georgia, serif`;
   ctx.lineJoin = 'round';
   for (const b of lay.bodies) {
     if (b.kernel || b.idle || !b.named) continue;
-    const [lx, ly] = P(b.r + 30, b.a);
+    const s = labelSpot(b);
+    const [lx, ly] = [cx + (s.nx - C) * k, cy + (s.ny - C) * k];
+    ctx.textAlign = s.anchor === 'start' ? 'left' : s.anchor === 'end' ? 'right' : 'center';
     ctx.strokeStyle = col.surface;
     ctx.lineWidth = 4;
-    ctx.strokeText(b.name, lx, ly + 5);
+    ctx.strokeText(b.name, lx, ly);
     ctx.fillStyle = b.inBaseline === false ? col.crit : col.ink;
-    ctx.fillText(b.name, lx, ly + 5);
+    ctx.fillText(b.name, lx, ly);
   }
   ctx.restore();
 }

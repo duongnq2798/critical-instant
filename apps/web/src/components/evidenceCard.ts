@@ -144,7 +144,9 @@ export async function renderEvidenceCard(input: CardInput): Promise<HTMLCanvasEl
 
   // budget line, from the real span instances
   const top = 304 + dy;
-  const bottom = 486;
+  // two columns leave the left one narrower: its last lines wrap instead of being cut, so the chart gives up 16 px
+  const two = !!input.scene;
+  const bottom = two ? 470 : 486;
   const left = PAD;
   const right = RIGHT;
   ctx.fillStyle = css('--bg', '#f4f3ee');
@@ -206,8 +208,8 @@ export async function renderEvidenceCard(input: CardInput): Promise<HTMLCanvasEl
   }
   ctx.font = `400 13px ${sans}`;
   ctx.fillStyle = c.muted;
-  const legend = `${group ? `${group.name} on thread ${group.thread} · each bar is one run · red = over budget` : ''}${unobservedPct >= 5 ? ' · hatched = no event on any CPU (not observed)' : ''}`;
-  ctx.fillText(fit(ctx, legend, RIGHT - PAD), PAD, 508);
+  const legend = `${group ? `${group.name} on thread ${group.thread} · each bar is one run · red = over budget` : ''}${unobservedPct >= 5 ? (two ? ' · hatched = not observed' : ' · hatched = no event on any CPU (not observed)') : ''}`;
+  ctx.fillText(fit(ctx, legend, RIGHT - PAD), PAD, bottom + 22);
 
   // the next most important finding (the verdict line already states the budget one), and where to check it
   const rank = { critical: 0, warning: 1, info: 2 } as const;
@@ -217,14 +219,22 @@ export async function renderEvidenceCard(input: CardInput): Promise<HTMLCanvasEl
     ctx.font = `500 17px ${sans}`;
     ctx.fillStyle = next.severity === 'critical' ? c.crit : c.warn;
     const tag = next.severity === 'critical' ? 'Also critical:' : 'Also:';
-    ctx.fillText(tag, PAD, 552);
+    const ny = two ? bottom + 62 : 552;
+    ctx.fillText(tag, PAD, ny);
     const tw = ctx.measureText(tag + ' ').width;
     ctx.fillStyle = c.ink;
-    ctx.fillText(fit(ctx, `${next.title}${more > 0 ? `  (+${more} more findings)` : ''}`, RIGHT - PAD - tw), PAD + tw, 552);
+    // the count stays in one piece when the line wraps (no-break spaces)
+    const text = `${next.title}${more > 0 ? `  (+${more}\u00a0more\u00a0findings)` : ''}`;
+    (two ? wrap(ctx, text, RIGHT - PAD - tw, 2) : [fit(ctx, text, RIGHT - PAD - tw)]).forEach((l, i) => ctx.fillText(l, PAD + tw, ny + i * 22));
   }
   ctx.font = `400 13px ${mono}`;
   ctx.fillStyle = c.muted;
-  ctx.fillText(fit(ctx, `Computed from the ${input.provenance === 'synthetic' ? 'simulated' : 'kernel'} trace, not typed in · ${input.link}`, RIGHT - PAD), PAD, 588);
+  const source = `Computed from the ${input.provenance === 'synthetic' ? 'simulated' : 'kernel'} trace, not typed in`;
+  if (two) {
+    // the link gets a line of its own, whole, so it can be typed back in
+    ctx.fillText(fit(ctx, source, RIGHT - PAD), PAD, 584);
+    ctx.fillText(fit(ctx, input.link, RIGHT - PAD), PAD, 602);
+  } else ctx.fillText(fit(ctx, `${source} · ${input.link}`, RIGHT - PAD), PAD, 588);
   if (input.scene) {
     const ox = W - PAD - ORR / 2 + 8;
     drawOrrery(ctx, input.scene, ox, 400, ORR + 20, c);
