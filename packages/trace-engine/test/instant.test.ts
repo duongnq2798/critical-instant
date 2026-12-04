@@ -55,6 +55,9 @@ test('parsePick reads the URL form', () => {
   assert.equal(parsePick('longest'), 'longest');
   assert.deepEqual(parsePick('at:12.5'), { at: 12.5 });
   assert.equal(parsePick('at:nope'), 'contention');
+  assert.deepEqual(parsePick('at:3163516'), { at: 3163516 });
+  for (const bad of ['at:', 'at: 5', 'at:5 ', 'at:0x10', 'at:1e3', 'at:+5', 'at:5.'])
+    assert.equal(parsePick(bad), 'contention', bad);
 });
 
 test('the baseline compared with itself has no new thread', () => {

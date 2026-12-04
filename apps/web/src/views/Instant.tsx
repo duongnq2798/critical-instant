@@ -2,12 +2,15 @@
 import type { InstantScene, TraceSummary } from '../api.ts';
 import { api } from '../api.ts';
 import { Empty, ErrorBox, ProvBadge, Skeleton, useAsync } from '../lib.tsx';
-import { Crank, Orrery, OrreryLedger, OrreryLegend, useInstantClock } from '../components/Orrery.tsx';
+import { useRef } from 'react';
+import { Crank, Orrery, OrreryLedger, OrreryLegend, useInstantClock, useOnScreen } from '../components/Orrery.tsx';
 import { CpuStrip } from '../components/CpuStrip.tsx';
 import { shortName } from '../components/orreryGeom.ts';
+import { noInstantWords } from '../components/instantEmpty.ts';
 
 function Scene({ id, scene, q }: { id: string; scene: InstantScene; q: URLSearchParams }) {
-  const clock = useInstantClock(scene);
+  const stage = useRef<HTMLDivElement>(null);
+  const clock = useInstantClock(scene, 4000, useOnScreen(stage));
   const pad = Math.max(scene.instance.durationNs * 0.35, 300_000);
   const from = Math.round(scene.instance.start - pad);
   const to = Math.round(scene.instance.start + scene.instance.durationNs + pad);
@@ -21,7 +24,7 @@ function Scene({ id, scene, q }: { id: string; scene: InstantScene; q: URLSearch
   return (
     <div className="instant-grid">
       <div className="instant-main">
-        <div className="orr-stage">
+        <div className="orr-stage" ref={stage}>
           <Orrery scene={scene} x={clock.x} mode="full" title={`The critical instant of ${what}`} />
         </div>
         <Crank scene={scene} clock={clock} />
@@ -48,6 +51,15 @@ function Scene({ id, scene, q }: { id: string; scene: InstantScene; q: URLSearch
       </aside>
     </div>
   );
+}
+
+/** No instant to draw: say exactly why, from who waited for a CPU and where. */
+function NoInstant({ id }: { id: string }) {
+  const [t] = useAsync(() => api.trace(id), [id]);
+  if (t.status === 'loading') return <Skeleton h={160} />;
+  const w = noInstantWords(t.status === 'ready' ? t.data.analysis.threads : []);
+  if (t.status === 'error') return <Empty title="No instant to draw in this trace">No application thread waited for a CPU in fully observed time. The Timeline still shows every thread.</Empty>;
+  return <Empty title={w.title}>{w.body}</Empty>;
 }
 
 export function Instant({ id, q, traces }: { id: string; q: URLSearchParams; traces: TraceSummary[] }) {
@@ -92,9 +104,7 @@ export function Instant({ id, q, traces }: { id: string; q: URLSearchParams; tra
         </div>
       )}
       {scene.status === 'error' && <ErrorBox error={scene.error} retry={retry} />}
-      {scene.status === 'ready' && !scene.data && (
-        <Empty title="No thread waited for a CPU in this trace">There is no READY time in fully observed stretches, so there is no instant to draw. The Timeline still shows every thread.</Empty>
-      )}
+      {scene.status === 'ready' && !scene.data && <NoInstant id={id} />}
       {scene.status === 'ready' && scene.data && <Scene id={id} scene={scene.data} q={q} />}
     </div>
   );

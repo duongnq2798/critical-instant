@@ -160,6 +160,31 @@ export function ledgerAt(scene: InstantScene, x: number): Map<string, number> {
   return out;
 }
 
+/** How long the victim had been READY inside the instance by time x. */
+export function readyUpTo(scene: InstantScene, x: number): number {
+  let ns = 0;
+  for (const [a, b] of victimReady(scene)) ns += Math.max(0, Math.min(b, x) - a);
+  return ns;
+}
+
+/** CPU time while the victim waited that the ledger cannot name: CPUs × wait, minus every row. Never negative. */
+export function ledgerRest(scene: InstantScene, at: Map<string, number>, x: number): number {
+  let named = 0;
+  for (const v of at.values()) named += v;
+  return Math.max(0, scene.trace.cpus * readyUpTo(scene, x) - named);
+}
+
+/** The ledger rows worth a line: 1 µs or more, and always an application thread at or above the victim's
+ *  priority, because the pick text counts (and may name) those whatever their size. */
+export function ledgerRows(scene: InstantScene): InstantScene['ledger'] {
+  const vp = scene.span.prio ?? Infinity;
+  return scene.ledger.filter((r) => {
+    if (r.ns >= 1000) return true;
+    const t = scene.threads.find((q) => q.key === r.key);
+    return !!t && !t.kernel && !t.idle && (t.prio ?? -1) >= vp && r.ns > 0;
+  });
+}
+
 /** Degrees on the limb for a time relative to release (window start = 0°, window end = 360°). */
 export const timeAngle = (scene: InstantScene, ns: number) => ((ns - scene.windowNs[0]) / (scene.windowNs[1] - scene.windowNs[0])) * 360;
 

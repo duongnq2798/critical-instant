@@ -3,7 +3,8 @@ import type { Evidence, InstantScene, TraceSummary } from '../api.ts';
 import type { Async } from '../lib.tsx';
 import { ErrorBox, Glyph, ProvBadge, Skeleton, fmtInt, fmtNs, useAsync } from '../lib.tsx';
 import { BudgetStrip } from '../components/BudgetStrip.tsx';
-import { Crank, Orrery, OrreryLedger, OrreryLegend, useInstantClock } from '../components/Orrery.tsx';
+import { useRef } from 'react';
+import { Crank, Orrery, OrreryLedger, OrreryLegend, useInstantClock, useOnScreen } from '../components/Orrery.tsx';
 import { PlainTerm } from '../components/PlainTerm.tsx';
 import { verdict } from '../components/verdict.ts';
 
@@ -16,13 +17,14 @@ function useHeroScene() {
 }
 
 function HeroOrrery({ scene }: { scene: InstantScene }) {
-  const clock = useInstantClock(scene);
+  const stage = useRef<HTMLDivElement>(null);
+  const clock = useInstantClock(scene, 4000, useOnScreen(stage));
   return (
     <>
       <div className="hero-ledger">
         <OrreryLedger scene={scene} x={clock.x} />
       </div>
-      <div className="hero-orrery">
+      <div className="hero-orrery" ref={stage}>
         <div className="orr-stage">
           <Orrery scene={scene} x={clock.x} mode="hero" title="The critical instant of the QNX 8.0 regression capture" />
         </div>

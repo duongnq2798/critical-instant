@@ -1,11 +1,11 @@
 // The Orrery: one control cycle of a QNX trace as an engraved star chart. Every mark is computed (see orreryGeom.ts);
 // the angle on an orbit is layout only and the legend says so.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { ReactElement, RefObject } from 'react';
 import type { InstantScene } from '../api.ts';
 import type { Body } from './orreryGeom.ts';
 import { fmtInt } from '../lib.tsx';
-import { C, RAD, VIEW, arcPath, armTagSpot, crankStep, describe, HUB_LINES, ringLabelLines, tagObstacles, endWord, labelSpot, layout, limbTicks, ledgerAt, onCpu, peakTime, pol, shortName, skyBudgetRadius, skyPoint, slowdown, stateAt, timeAngle, victimCaption } from './orreryGeom.ts';
+import { C, RAD, VIEW, arcPath, armTagSpot, crankStep, describe, HUB_LINES, ringLabelLines, tagObstacles, endWord, labelSpot, layout, limbTicks, ledgerAt, ledgerRest, ledgerRows, onCpu, peakTime, pol, shortName, skyBudgetRadius, skyPoint, slowdown, stateAt, timeAngle, victimCaption } from './orreryGeom.ts';
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const us = (ns: number) => (ns / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -18,8 +18,22 @@ export interface Clock {
   slow: number;
 }
 
-/** Time inside the scene's window. Plays the window in playMs and loops; under reduced motion it rests at the peak. */
-export function useInstantClock(scene: InstantScene, playMs = 4000): Clock {
+/** False while the element is scrolled out of view, so a playing orrery stops its frame loop there. */
+export function useOnScreen(ref: RefObject<Element | null>): boolean {
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver !== 'function') return;
+    const io = new IntersectionObserver(([e]) => setOn(e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref]);
+  return on;
+}
+
+/** Time inside the scene's window. Plays the window in playMs and loops; under reduced motion it rests at the peak.
+ *  While `active` is false (off screen) the loop holds its place without scheduling frames. */
+export function useInstantClock(scene: InstantScene, playMs = 4000, active = true): Clock {
   const [w0, w1] = scene.windowNs;
   const [x, setX] = useState(() => (reduced() ? peakTime(scene) : w0));
   const [playing, setPlaying] = useState(() => !reduced());
@@ -28,7 +42,7 @@ export function useInstantClock(scene: InstantScene, playMs = 4000): Clock {
     setPlaying(!reduced());
   }, [scene, w0]);
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || !active) return;
     let raf = 0;
     let last = performance.now();
     const k = (w1 - w0) / playMs;
@@ -40,7 +54,7 @@ export function useInstantClock(scene: InstantScene, playMs = 4000): Clock {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, w0, w1, playMs]);
+  }, [playing, active, w0, w1, playMs]);
   return {
     x,
     playing,
@@ -339,8 +353,11 @@ export function Crank({ scene, clock }: { scene: InstantScene; clock: Clock }) {
 /** Who ran while the victim waited for a CPU, counting up with the crank. */
 export function OrreryLedger({ scene, x }: { scene: InstantScene; x: number }) {
   const at = ledgerAt(scene, x);
-  const rows = scene.ledger.filter((r) => r.ns >= 1000);
-  const max = Math.max(1, ...rows.map((r) => r.ns));
+  const rows = ledgerRows(scene);
+  // The CPUs' time while the victim waited that no row names; the faint bar is the whole cycle's total.
+  const restAll = ledgerRest(scene, ledgerAt(scene, Infinity), Infinity);
+  const restNow = ledgerRest(scene, at, x);
+  const max = Math.max(1, ...rows.map((r) => r.ns), restAll);
   const vname = shortName(scene.span.label);
   const th = (k: string) => scene.threads.find((t) => t.key === k)!;
   return (
@@ -367,6 +384,21 @@ export function OrreryLedger({ scene, x }: { scene: InstantScene; x: number }) {
             </li>
           );
         })}
+        {restAll >= 1000 && (
+          <li className="is-rest">
+            <span className="orr-name">no thread recorded</span>
+            <span className="ledger muted">—</span>
+            <span />
+            <span className="ledger orr-ledger-v">{us(restNow)} µs</span>
+            <span className="orr-bar" aria-hidden="true">
+              <b style={{ transform: `scaleX(${restAll / max})` }} />
+              <i style={{ transform: `scaleX(${restNow / max})` }} />
+            </span>
+            <span className="orr-note">
+              {scene.trace.cpus} CPUs × {us(scene.readyNs)} µs of waiting is {us(scene.trace.cpus * scene.readyNs)} µs of CPU time; the rows above name all but this part{scene.unobservedNs > 0 ? ', which includes time no CPU recorded' : ''}.
+            </span>
+          </li>
+        )}
       </ol>
       <p className="orr-foot">
         {vname} waited {us(scene.readyNs)} µs for a CPU in this {scene.span.name ? 'cycle' : 'stretch'}

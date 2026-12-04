@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { arcPath, crankStep, describe, endWord, instantHref, layout, ledgerAt, limbTicks, onCpu, peakTime, pol, shortName, slowdown, stateAt, timeAngle, victimCaption } from '../src/components/orreryGeom.ts';
+import { arcPath, crankStep, describe, endWord, instantHref, layout, ledgerAt, ledgerRest, ledgerRows, limbTicks, readyUpTo, onCpu, peakTime, pol, shortName, slowdown, stateAt, timeAngle, victimCaption } from '../src/components/orreryGeom.ts';
 import type { InstantScene } from '../../../packages/trace-engine/src/instant.ts';
 
 const scene: InstantScene = JSON.parse(readFileSync(new URL('../public/scenes/qnx-regression.json', import.meta.url), 'utf8'));
@@ -200,4 +200,24 @@ test("a CPU tag stays off every thread's dot and keeps 3 units clear of the lens
   };
   for (const b of lay.bodies) for (const cpu of [0, 1]) check(b, b.a, `CPU ${cpu}`);
   for (let n = 1; n <= 8; n++) for (let c = 0; c < n; c++) check(undefined, (c * 360) / n, `CPU ${c} · none`);
+});
+
+test('the ledger accounts for every CPU while the victim waited: rows plus "no thread recorded"', () => {
+  assert.equal(readyUpTo(scene, Infinity), scene.readyNs);
+  assert.equal(readyUpTo(scene, scene.windowNs[0]), 0);
+  const all = ledgerAt(scene, Infinity);
+  const rest = ledgerRest(scene, all, Infinity);
+  let named = 0;
+  for (const v of all.values()) named += v;
+  assert.ok(Math.abs(named + rest - scene.trace.cpus * scene.readyNs) <= 2 * scene.ledger.length + 2);
+  // the real regression capture: about 185 µs of the 4.2 ms of CPU time has no thread on it
+  assert.ok(rest > 150_000 && rest < 220_000, String(rest));
+});
+
+test('a contender the pick text counts keeps its ledger row even under 1 µs', () => {
+  const sensor = scene.threads.find((t) => t.label.includes('/sensor'))!;
+  const tiny = { ...scene, ledger: scene.ledger.map((r) => (r.key === sensor.key ? { ...r, ns: 400 } : r)) };
+  assert.ok(ledgerRows(tiny).some((r) => r.key === sensor.key));
+  const kernelTiny = { ...scene, ledger: [...scene.ledger, { key: scene.threads.find((t) => t.kernel && !t.idle)!.key, ns: 400 }] };
+  assert.equal(ledgerRows(kernelTiny).length, ledgerRows(scene).length);
 });

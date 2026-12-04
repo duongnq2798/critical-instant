@@ -56,10 +56,9 @@ const shortName = (t: ThreadInfo) => bare(t).split('/').pop()!;
 /** The URL form of a pick: "longest", "at:<absolute ns>", anything else is the contention rule. */
 export function parsePick(s: string | null | undefined): InstantPick {
   if (s === 'longest') return 'longest';
-  if (s?.startsWith('at:')) {
-    const n = Number(s.slice(3));
-    if (s.length > 3 && Number.isFinite(n)) return { at: n };
-  }
+  // A plain decimal time only: Number() would also take " 5", "0x10" or "1e3", which no link of ours writes.
+  const m = s ? /^at:(-?\d+(?:\.\d+)?)$/.exec(s) : null;
+  if (m) return { at: Number(m[1]) };
   return 'contention';
 }
 

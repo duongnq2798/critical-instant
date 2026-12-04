@@ -460,6 +460,8 @@ td.num, th.num { text-align: right; font-family: var(--font-ledger); font-varian
 .orr-bar i { display: block; height: 100%; background: var(--ink); transform-origin: 0 50%; }
 .orr-ledger li.is-new .orr-bar i { background: var(--crit); }
 .orr-ledger li.is-idle .orr-bar i { background: var(--line-strong); }
+.orr-ledger li.is-rest .orr-name { font-size: 16px; color: var(--ink-2); }
+.orr-ledger li.is-rest .orr-bar i { background: repeating-linear-gradient(135deg, var(--line-strong) 0 3px, transparent 3px 6px); }
 .orr-note { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); margin-top: 4px; }
 .orr-foot { font-size: 13px; color: var(--muted); margin-top: 12px; line-height: 1.5; }
 .eyebrow { font: 400 12px var(--font-ledger); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
