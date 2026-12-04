@@ -3,7 +3,7 @@
 import type { PointerEvent } from 'react';
 import type { InstantScene } from '../api.ts';
 import type { Clock } from './Orrery.tsx';
-import { endWord, shortName } from './orreryGeom.ts';
+import { endWord, threadName } from './orreryGeom.ts';
 
 const W = 1000;
 const LANE = 24;
@@ -22,7 +22,7 @@ export function CpuStrip({ scene, clock }: { scene: InstantScene; clock: Clock }
   const v = scene.threads.find((t) => t.key === scene.span.victim)!;
   const lanes: { label: string; segs: Seg[] }[] = [
     {
-      label: shortName(v.label),
+      label: threadName(scene.threads, v.key),
       segs: v.iv.filter((i) => i[2] === 'RUNNING' || i[2] === 'READY').map((i) => ({ a: i[0], b: i[1], cls: i[2] === 'RUNNING' ? 'cs-run' : 'cs-ready', who: i[2] === 'RUNNING' ? 'running' : 'waiting for a CPU' })),
     },
   ];
@@ -31,7 +31,7 @@ export function CpuStrip({ scene, clock }: { scene: InstantScene; clock: Clock }
     for (const t of scene.threads)
       for (const i of t.iv)
         if (i[2] === 'RUNNING' && i[3] === c)
-          segs.push({ a: i[0], b: i[1], cls: t.idle ? 'cs-idle' : t.inBaseline === false ? 'cs-new' : t.key === v.key ? 'cs-run' : 'cs-other', who: shortName(t.label) });
+          segs.push({ a: i[0], b: i[1], cls: t.idle ? 'cs-idle' : t.inBaseline === false ? 'cs-new' : t.key === v.key ? 'cs-run' : 'cs-other', who: threadName(scene.threads, t.key) });
     lanes.push({ label: `CPU ${c}`, segs });
   }
   const H = lanes.length * LANE + 24;
@@ -46,7 +46,7 @@ export function CpuStrip({ scene, clock }: { scene: InstantScene; clock: Clock }
       className="cpu-strip"
       viewBox={`0 0 ${W} ${H}`}
       role="img"
-      aria-label={`The same instant as lanes: ${shortName(v.label)} and each CPU. Drag to move the time.`}
+      aria-label={`The same instant as lanes: ${threadName(scene.threads, v.key)} and each CPU. Drag to move the time.`}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
         pick(e);

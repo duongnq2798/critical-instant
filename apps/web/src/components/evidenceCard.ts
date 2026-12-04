@@ -1,7 +1,7 @@
 import type { Analysis, InstantScene, Provenance, SpanInstances } from '../api.ts';
 import { fmtNs } from '../lib.tsx';
 import { drawOrrery } from './orreryCanvas.ts';
-import { shortName } from './orreryGeom.ts';
+import { threadName } from './orreryGeom.ts';
 
 /**
  * A 1200×630 PNG "evidence card" for posting a trace's verdict (chat, PR, issue).
@@ -67,6 +67,7 @@ export async function renderEvidenceCard(input: CardInput): Promise<HTMLCanvasEl
     spanOver: css('--span-over', '#c0392b'),
     ready: css('--st-ready', '#b86e00'),
     lineStrong: css('--line-strong', '#7f817a'),
+    surface2: css('--surface-2', '#efeee7'),
   };
   const serif = "'Instrument Serif', Georgia, serif";
   const sans = "'Plex Sans', 'Segoe UI', system-ui, sans-serif";
@@ -230,8 +231,8 @@ export async function renderEvidenceCard(input: CardInput): Promise<HTMLCanvasEl
     ctx.font = `500 12px ${mono}`;
     ctx.fillStyle = c.muted;
     ctx.textAlign = 'center';
-    const who = shortName(input.scene.span.label);
-    ctx.fillText(fit(ctx, `WHO HELD THE CPUS WHILE ${who} WAITED`.toUpperCase(), ORR), ox, 606);
+    const who = threadName(input.scene.threads, input.scene.span.victim);
+    ctx.fillText(fit(ctx, `WHO HELD THE CPUS WHILE ${who} WAITED`, ORR), ox, 606);
     ctx.textAlign = 'left';
   }
   return canvas;

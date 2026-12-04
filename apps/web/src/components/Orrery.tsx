@@ -5,7 +5,8 @@ import type { ReactElement, RefObject } from 'react';
 import type { InstantScene } from '../api.ts';
 import type { Body } from './orreryGeom.ts';
 import { fmtInt } from '../lib.tsx';
-import { C, RAD, VIEW, arcPath, armTagSpot, crankStep, describe, HUB_LINES, ringLabelLines, tagObstacles, endWord, labelSpot, layout, limbTicks, ledgerAt, ledgerRest, ledgerRows, onCpu, peakTime, pol, shortName, skyBudgetRadius, skyPoint, slowdown, stateAt, timeAngle, victimCaption } from './orreryGeom.ts';
+import { C, RAD, VIEW, arcPath, armTagSpot, crankStep, describe, HUB_LINES, ringLabelLines, tagObstacles, endWord, labelSpot, layout, limbTicks, ledgerAt, ledgerRest, ledgerRows, onCpu, peakTime, pol, threadName, armTagText, skyBudgetRadius, skyPoint, slowdown, stateAt, timeAngle, victimCaption } from './orreryGeom.ts';
+import { verdict } from './verdict.ts';
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const us = (ns: number) => (ns / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -162,7 +163,7 @@ function Arm({ cpu, r, a, empty }: { cpu: number; r: number; a: number; empty: b
 
 /** The CPU number on its arm, drawn above the bodies and kept clear of every name and caption. */
 function ArmTag({ cpu, a, body, avoid }: { cpu: number; a: number; body: Body | undefined; avoid: Parameters<typeof armTagSpot>[3] }) {
-  const text = body ? `CPU ${cpu}` : `CPU ${cpu} · none`;
+  const text = armTagText(cpu, !body);
   const [tx, ty] = armTagSpot(body, a, text, avoid);
   return (
     <text x={tx} y={ty + 4} textAnchor="middle" className="orr-mono-s orr-arm-tag orr-halo-text">
@@ -178,7 +179,8 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
     const b = t ? lay.bodies.find((q) => q.key === t.key) : undefined;
     return { cpu, r: b?.r ?? 34, a: b?.a ?? (cpu * 360) / scene.trace.cpus, empty: !b, body: b };
   });
-  const peakDesc = useMemo(() => describe(scene, peakTime(scene)), [scene]);
+  // For screen readers: the same verdict the page leads with (the wait and its budget multiple), then the dial at its peak.
+  const peakDesc = useMemo(() => `${verdict(scene)?.text ?? scene.pick.text} At the peak of the wait: ${describe(scene, peakTime(scene))}`, [scene]);
   const victim = scene.threads.find((t) => t.key === scene.span.victim)!;
   const timed = mode !== 'sky';
   const rec = victim.iv.filter((i) => i[2] === 'RUNNING' || i[2] === 'READY');
@@ -316,7 +318,7 @@ export function Crank({ scene, clock }: { scene: InstantScene; clock: Clock }) {
           {us(Math.abs(clock.x))} µs from release
         </span>
         <span>
-          {shortName(v.label)}: <b className={st === 'RUNNING' ? 'is-run' : st === 'READY' ? 'is-ready' : ''}>{st === 'RUNNING' ? 'running' : st === 'READY' ? 'waiting for a CPU' : st ? st.toLowerCase() : 'no event'}</b>
+          {threadName(scene.threads, v.key)}: <b className={st === 'RUNNING' ? 'is-run' : st === 'READY' ? 'is-ready' : ''}>{st === 'RUNNING' ? 'running' : st === 'READY' ? 'waiting for a CPU' : st ? st.toLowerCase() : 'no event'}</b>
           {' · '}
           <span className={phase === 'over budget' ? 'is-crit' : ''}>{phase}</span>
         </span>
@@ -358,7 +360,7 @@ export function OrreryLedger({ scene, x }: { scene: InstantScene; x: number }) {
   const restAll = ledgerRest(scene, ledgerAt(scene, Infinity), Infinity);
   const restNow = ledgerRest(scene, at, x);
   const max = Math.max(1, ...rows.map((r) => r.ns), restAll);
-  const vname = shortName(scene.span.label);
+  const vname = threadName(scene.threads, scene.span.victim);
   const th = (k: string) => scene.threads.find((t) => t.key === k)!;
   return (
     <section className="orr-ledger" aria-labelledby="orr-ledger-h">
@@ -371,7 +373,7 @@ export function OrreryLedger({ scene, x }: { scene: InstantScene; x: number }) {
           const v = at.get(r.key) ?? 0;
           return (
             <li key={r.key} className={t.inBaseline === false ? 'is-new' : t.idle ? 'is-idle' : ''}>
-              <span className="orr-name">{shortName(t.label)}</span>
+              <span className="orr-name">{threadName(scene.threads, t.key)}</span>
               <span className="ledger muted">{t.idle ? 'idle' : `prio ${t.prio ?? '?'}`}</span>
               {t.inBaseline === false ? <span className="orr-tag">new<span className="orr-tag-x"> in this build</span></span> : <span />}
               <span className="ledger orr-ledger-v">{us(v)} µs</span>

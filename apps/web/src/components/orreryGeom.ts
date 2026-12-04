@@ -21,8 +21,37 @@ export function arcPath(r: number, a0: number, a1: number): string {
   return `M${x0.toFixed(2)},${y0.toFixed(2)}A${r},${r} 0 ${b - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
 }
 
-/** The thread name as recorded, without the process path or the [pid:tid] suffix. */
-export const shortName = (label: string) => label.replace(/\s*\[.*$/, '').split('/').pop()!;
+/** The thread name as recorded, without the process path or the [pid:tid] suffix (the engine's rule). */
+export const shortName = (label: string) => label.replace(/\s*\[\d+:\d+\]$/, '').split('/').pop()!;
+
+type Named = { key: string; label: string };
+const NAMES = new WeakMap<readonly Named[], Map<string, string>>();
+
+/**
+ * The name a reader sees for one of a scene's threads: the recorded name, then its tid when two threads share
+ * that name ("tracelogger 4"), then pid:tid when that still clashes. Every view of a scene uses it, so the dial,
+ * the ledger, the lanes and the sentences name a thread the same way.
+ */
+export function threadName(threads: readonly Named[], key: string): string {
+  let m = NAMES.get(threads);
+  if (!m) {
+    const base = (t: Named) => shortName(t.label);
+    const tid = (t: Named) => `${base(t)} ${t.key.split(':')[1]}`;
+    const tally = (f: (t: Named) => string) => {
+      const c = new Map<string, number>();
+      for (const t of threads) c.set(f(t), (c.get(f(t)) ?? 0) + 1);
+      return c;
+    };
+    const n1 = tally(base);
+    const n2 = tally(tid);
+    m = new Map(threads.map((t) => [t.key, n1.get(base(t))! < 2 ? base(t) : n2.get(tid(t))! < 2 ? tid(t) : `${base(t)} ${t.key}`]));
+    NAMES.set(threads, m);
+  }
+  return m.get(key) ?? key;
+}
+
+/** The CPU number on its arm; an arm with no thread recorded on that CPU at this time says so. */
+export const armTagText = (cpu: number, empty: boolean) => (empty ? `CPU ${cpu} · no record` : `CPU ${cpu}`);
 
 function hash(s: string): number {
   let h = 0x811c9dc5;
@@ -117,12 +146,7 @@ export function layout(scene: InstantScene): { bodies: Body[]; bands: Band[]; la
   const vi = outer.findIndex((t) => t.key === scene.span.victim);
   if (vi > 0) outer.unshift(...outer.splice(vi, 1));
   const inner = [...kernel].sort(byHash);
-  const names = new Map<string, number>();
-  for (const t of ts) names.set(shortName(t.label), (names.get(shortName(t.label)) ?? 0) + 1);
-  const nameOf = (t: InstantThread) => {
-    const n = shortName(t.label);
-    return (names.get(n) ?? 0) > 1 ? `${n} ${t.key.split(':')[1]}` : n;
-  };
+  const nameOf = (t: InstantThread) => threadName(ts, t.key);
   const crowded = outer.length > CROWDED;
   // On a crowded dial a name is kept by the victim, threads new in this build, and the threads the ledger lists
   // (they ran while the victim waited); the rest keep their dot and their tooltip.
@@ -350,11 +374,11 @@ export function describe(scene: InstantScene, x: number): string {
   const st = stateAt(v, x)?.[2];
   const cpus = Array.from({ length: scene.trace.cpus }, (_, c) => {
     const t = onCpu(scene, c, x);
-    return `CPU ${c}: ${t ? shortName(t.label) : 'no thread recorded'}`;
+    return `CPU ${c}: ${t ? threadName(scene.threads, t.key) : 'no thread recorded'}`;
   });
   const b = scene.span.budgetNs;
   const phase = x < 0 ? 'before release' : x > scene.instance.durationNs ? 'after completion' : b != null && x > b ? 'over budget' : 'inside the cycle';
-  return `${us(x)} µs from release, ${phase}. ${shortName(v.label)} ${st ? STATE_WORDS[st] ?? st.toLowerCase() : 'not recorded'}. ${cpus.join('. ')}.`;
+  return `${us(x)} µs from release, ${phase}. ${threadName(scene.threads, v.key)} ${st ? STATE_WORDS[st] ?? st.toLowerCase() : 'not recorded'}. ${cpus.join('. ')}.`;
 }
 
 /** Keyboard steps for the crank: arrows 10 µs, PageUp/PageDown 100 µs, Home/End = release/completion. */

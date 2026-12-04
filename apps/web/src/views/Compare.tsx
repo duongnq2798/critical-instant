@@ -3,7 +3,7 @@ import type { ChainDelta, ChainHopDelta, MetricDelta, SpanInstances, Stats, Trac
 import { BudgetStrip, budgetScale } from '../components/BudgetStrip.tsx';
 import { Empty, ErrorBox, Glyph, Loading, ProvBadge, fmtInt, fmtNs, go, useAsync } from '../lib.tsx';
 import { Orrery } from '../components/Orrery.tsx';
-import { shortName } from '../components/orreryGeom.ts';
+import { threadName } from '../components/orreryGeom.ts';
 
 const fmtVal = (d: MetricDelta, v: number) => (d.unit === 'ns' ? fmtNs(v) : `${v.toFixed(1)}${d.unit === '%' ? '%' : ''}`);
 
@@ -197,7 +197,7 @@ function Skies({ base, cand }: { base: string; cand: string }) {
   const span = c.status === 'ready' ? c.data?.span.name ?? undefined : undefined;
   const [b] = useAsync(() => (span ? api.instant(base, { span }).catch(() => null) : Promise.resolve(null)), [base, span]);
   if (c.status !== 'ready' || !c.data || !c.data.sky.length || b.status !== 'ready' || !b.data) return null;
-  const fresh = c.data.threads.filter((t) => t.inBaseline === false).map((t) => shortName(t.label));
+  const fresh = c.data.threads.filter((t) => t.inBaseline === false).map((t) => threadName(c.data!.threads, t.key));
   return (
     <section className="skies" aria-labelledby="skies-h">
       <h2 id="skies-h">

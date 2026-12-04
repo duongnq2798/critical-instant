@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MIN_RING_GAP, fixedLabelBoxes, labelBoxes, prioGroups, arcPath, crankStep, describe, endWord, instantHref, layout, ledgerAt, ledgerRest, ledgerRows, limbTicks, readyUpTo, onCpu, peakTime, pol, shortName, slowdown, stateAt, timeAngle, victimCaption } from '../src/components/orreryGeom.ts';
+import { MIN_RING_GAP, armTagText, threadName, fixedLabelBoxes, labelBoxes, prioGroups, arcPath, crankStep, describe, endWord, instantHref, layout, ledgerAt, ledgerRest, ledgerRows, limbTicks, readyUpTo, onCpu, peakTime, pol, shortName, slowdown, stateAt, timeAngle, victimCaption } from '../src/components/orreryGeom.ts';
 import type { InstantScene } from '../../../packages/trace-engine/src/instant.ts';
 
 const scene: InstantScene = JSON.parse(readFileSync(new URL('../public/scenes/qnx-regression.json', import.meta.url), 'utf8'));
@@ -164,8 +164,8 @@ test('a CPU tag stays off the hub caption, for kernel targets and empty arms at 
   // An empty arm points at c × 360 / CPUs (layout only), for 1 to 8 CPUs.
   for (let n = 1; n <= 8; n++) for (let c = 0; c < n; c++) {
     const a = (c * 360) / n;
-    const [x, y] = armTagSpot(undefined, a, `CPU ${c} · none`, avoid);
-    for (const q of avoid) assert.ok(!hit(tagBox(x, y, `CPU ${c} · none`), q), `empty arm ${c} of ${n} at ${a}° hits a label`);
+    const [x, y] = armTagSpot(undefined, a, armTagText(c, true), avoid);
+    for (const q of avoid) assert.ok(!hit(tagBox(x, y, armTagText(c, true)), q), `empty arm ${c} of ${n} at ${a}° hits a label`);
   }
 });
 
@@ -199,7 +199,7 @@ test("a CPU tag stays off every thread's dot and keeps 3 units clear of the lens
     }
   };
   for (const b of lay.bodies) for (const cpu of [0, 1]) check(b, b.a, `CPU ${cpu}`);
-  for (let n = 1; n <= 8; n++) for (let c = 0; c < n; c++) check(undefined, (c * 360) / n, `CPU ${c} · none`);
+  for (let n = 1; n <= 8; n++) for (let c = 0; c < n; c++) check(undefined, (c * 360) / n, armTagText(c, true));
 });
 
 test('the ledger accounts for every CPU while the victim waited: rows plus "no thread recorded"', () => {
@@ -280,4 +280,31 @@ test('the real capture is not crowded: every non-kernel thread keeps its name an
   const lay = layout(scene);
   for (const b of lay.bodies) assert.equal(b.named, !(b.kernel && !b.idle), b.key);
   assert.deepEqual(lay.bodies.filter((b) => b.newTag).map((b) => b.newTag), ['NEW IN THIS BUILD', 'NEW IN THIS BUILD']);
+});
+
+test('threadName: recorded name, then tid, then pid:tid, the same in every view', () => {
+  const ts = [
+    { key: '10:1', label: 'proc/a/control [10:1]' },
+    { key: '10:2', label: 'proc/a/worker [10:2]' },
+    { key: '10:3', label: 'proc/a/worker [10:3]' },
+    { key: '20:2', label: 'proc/b/worker [20:2]' },
+    { key: '30:1', label: 'proc/c/odd [name] [30:1]' },
+  ];
+  assert.equal(threadName(ts, '10:1'), 'control');
+  assert.equal(threadName(ts, '10:3'), 'worker 3');
+  assert.equal(threadName(ts, '10:2'), 'worker 10:2');
+  assert.equal(threadName(ts, '20:2'), 'worker 20:2');
+  // only the trailing [pid:tid] is cut, as the engine does
+  assert.equal(shortName('proc/c/odd [name] [30:1]'), 'odd [name]');
+  assert.equal(threadName(ts, '30:1'), 'odd [name]');
+  const names = ts.map((t) => threadName(ts, t.key));
+  assert.equal(new Set(names).size, names.length);
+});
+
+test('the scene names threads the same on the dial, in the sentences and in describe()', () => {
+  const s = scene;
+  const lay = layout(s);
+  for (const b of lay.bodies) assert.equal(b.name, threadName(s.threads, b.key));
+  const v = threadName(s.threads, s.span.victim);
+  assert.ok(describe(s, peakTime(s)).includes(`. ${v} `));
 });

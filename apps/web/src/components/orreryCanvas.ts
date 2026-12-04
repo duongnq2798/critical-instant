@@ -1,6 +1,6 @@
 // The orrery at its peak time, drawn on a canvas (for the PNG evidence card). Same geometry as the SVG.
 import type { InstantScene } from '../api.ts';
-import { C, RAD, layout, onCpu, peakTime, pol, skyPoint, stateAt, timeAngle } from './orreryGeom.ts';
+import { C, RAD, layout, onCpu, peakTime, pol, skyBudgetRadius, skyPoint, stateAt, timeAngle } from './orreryGeom.ts';
 
 export function drawOrrery(ctx: CanvasRenderingContext2D, scene: InstantScene, cx: number, cy: number, size: number, col: Record<string, string>) {
   const k = size / 820;
@@ -10,6 +10,16 @@ export function drawOrrery(ctx: CanvasRenderingContext2D, scene: InstantScene, c
   };
   const x = peakTime(scene);
   ctx.save();
+  // the sky's unobserved stretches (trace time with no events), as bands under the runs, as on screen
+  const D = scene.trace.durationNs;
+  ctx.strokeStyle = col.surface2 ?? col.lineMajor;
+  ctx.lineWidth = (RAD.sky1 - RAD.sky0) * k;
+  for (const [a, b] of scene.gaps) {
+    if ((b - a) * 1000 < D / 720) continue;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ((RAD.sky0 + RAD.sky1) / 2) * k, (((a * 1000) / D) * 360 - 90) * (Math.PI / 180), (((b * 1000) / D) * 360 - 90) * (Math.PI / 180));
+    ctx.stroke();
+  }
   // the sky: every instance of the span, misses in red
   for (const [s, d] of scene.sky) {
     const [px, py] = skyPoint(scene, s, d);
@@ -21,6 +31,19 @@ export function drawOrrery(ctx: CanvasRenderingContext2D, scene: InstantScene, c
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+  // the budget on the sky's scale: runs outside this dashed ring missed it
+  const br = skyBudgetRadius(scene);
+  if (br) {
+    ctx.strokeStyle = col.warn;
+    ctx.lineWidth = 0.9;
+    ctx.globalAlpha = 0.8;
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, br * k, 0, 7);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
   ctx.strokeStyle = col.ink;
   ctx.lineWidth = 0.8;
   ctx.beginPath();

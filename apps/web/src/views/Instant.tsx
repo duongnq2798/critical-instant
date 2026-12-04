@@ -5,7 +5,7 @@ import { Empty, ErrorBox, ProvBadge, Skeleton, useAsync } from '../lib.tsx';
 import { useRef } from 'react';
 import { Crank, Orrery, OrreryLedger, OrreryLegend, useInstantClock, useOnScreen } from '../components/Orrery.tsx';
 import { CpuStrip } from '../components/CpuStrip.tsx';
-import { shortName } from '../components/orreryGeom.ts';
+import { threadName } from '../components/orreryGeom.ts';
 import { noInstantWords } from '../components/instantEmpty.ts';
 
 function Scene({ id, scene, q }: { id: string; scene: InstantScene; q: URLSearchParams }) {
@@ -20,7 +20,7 @@ function Scene({ id, scene, q }: { id: string; scene: InstantScene; q: URLSearch
     p.set('pick', pick);
     return `#/t/${encodeURIComponent(id)}/instant?${p}`;
   };
-  const what = scene.span.name ?? `${shortName(scene.span.label)}'s longest wait`;
+  const what = scene.span.name ?? `${threadName(scene.threads, scene.span.victim)}'s longest wait`;
   return (
     <div className="instant-grid">
       <div className="instant-main">
