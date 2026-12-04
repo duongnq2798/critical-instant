@@ -5,6 +5,8 @@ import { Empty, ErrorBox, Loading, fmtInt, fmtNs, useAsync } from '../lib.tsx';
 import { BudgetStrip } from '../components/BudgetStrip.tsx';
 import { FindingCard } from '../components/FindingCard.tsx';
 import { downloadEvidenceCard } from '../components/evidenceCard.ts';
+import { PlainTerm } from '../components/PlainTerm.tsx';
+import { healthNote } from '../components/healthNote.ts';
 
 /** "instant-demo/control [794651:3]" -> "instant-demo/control"; the full label stays in the row's tooltip. */
 const shortLabel = (l: string) => l.replace(/\s*\[\d+:\d+\]$/, '');
@@ -83,9 +85,10 @@ export function Overview({ id }: { id: string }) {
 
       <div className="grid g-4" style={{ marginBottom: 16 }}>
         <div className="card kpi" data-tone={a.healthScore >= 85 ? 'ok' : a.healthScore >= 60 ? 'warn' : 'crit'}>
-          <div className="kpi-label">Timing health</div>
+          <div className="kpi-label"><PlainTerm t="health">Timing health</PlainTerm></div>
           <div className="kpi-value" style={{ color: healthTone(a.healthScore) }}>{a.healthScore}<span className="muted" style={{ fontSize: 16 }}>/100</span></div>
           <div className="kpi-sub">{counts.critical} critical · {counts.warning} warning · {counts.info} info</div>
+          <div className="kpi-sub kpi-note">{healthNote(a.findings, appName ? { name: appName, count: a.findings.filter(isApp).length } : undefined)}</div>
         </div>
         <div className="card kpi" data-tone={!budgeted ? undefined : budgeted.stats.max > (budgeted.budgetNs ?? Infinity) ? 'crit' : 'ok'}>
           <div className="kpi-label">Worst {budgeted?.name ?? 'span'}</div>

@@ -4,6 +4,7 @@ export type { ParseOptions } from './parse.ts';
 export { buildModel, whoRan, threadKey, threadLabel } from './model.ts';
 export { analyzeTrace } from './analyze.ts';
 export type { AnalysisResult } from './analyze.ts';
+export { HEALTH_PENALTY, healthPenalty, healthScore } from './health.ts';
 export { compareAnalyses } from './compare.ts';
 export type { Comparison, CompareOptions, MetricDelta, ChainDelta, ChainHopDelta } from './compare.ts';
 export { renderMarkdownReport, renderComparisonMarkdown, chainChangeLines } from './report.ts';

@@ -1,6 +1,7 @@
 import { buildModel, gapOverlap, GAP_NS, threadLabel, whoRan } from './model.ts';
 import { fmtNs, stats } from './stats.ts';
 import { observedOverlap } from './query.ts';
+import { healthScore as scoreHealth } from './health.ts';
 import type { Analysis, AnalyzeOptions, CpuMetrics, Evidence, Finding, IpcChain, IpcPair, MessageExchange, ParsedTrace, SpanMetrics, ThreadMetrics, TraceModel } from './types.ts';
 
 const BLOCKED_IPC = new Set(['SEND', 'REPLY']);
@@ -690,8 +691,7 @@ export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): Ana
   findings.sort((a, b) => sevOrder[a.severity] - sevOrder[b.severity] || b.confidence - a.confidence);
   findings.forEach((f, i) => (f.id = `F${String(i + 1).padStart(3, '0')}`));
 
-  const penalty = findings.reduce((s, f) => s + (f.severity === 'critical' ? 25 : f.severity === 'warning' ? 8 : 2), 0);
-  const healthScore = Math.max(0, 100 - penalty);
+  const healthScore = scoreHealth(findings);
 
   return {
     model,

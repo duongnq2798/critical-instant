@@ -2,6 +2,7 @@
 // The definitions also make the Story page's glossary, so the two never disagree.
 import { useId } from 'react';
 import type { ReactNode } from 'react';
+import { HEALTH_RULE } from './healthNote.ts';
 
 export const GLOSSARY = {
   deadline: 'The time a piece of work must finish within, declared in the code. Critical Instant calls it a budget.',
@@ -17,6 +18,7 @@ export const GLOSSARY = {
   gate: 'An automatic check in the build pipeline: it compares two traces and blocks the change if timing got worse by more than the tolerance (20 %).',
   p99: '99 of every 100 cases were faster than this.',
   microkernel: 'The small core of QNX (procnto) that schedules threads and passes messages between programs.',
+  health: `A rough count of what the rules found. ${HEALTH_RULE} It counts findings, not their size; the budget misses say how late work ran.`,
 } as const;
 export type Term = keyof typeof GLOSSARY;
 
