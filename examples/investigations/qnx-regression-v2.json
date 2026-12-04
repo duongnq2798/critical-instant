@@ -1,0 +1,648 @@
+{
+ "version": 1,
+ "id": "4c62c2d6-4372-4c9f-8c0a-446a24d9d893",
+ "trace": {
+  "name": "qnx-regression",
+  "provenance": "live"
+ },
+ "baseline": {
+  "name": "qnx-baseline"
+ },
+ "model": "claude-opus-5-5",
+ "startedAt": "2026-12-04T10:31:52.051Z",
+ "finishedAt": "2026-12-04T10:33:40.533Z",
+ "recorded": true,
+ "steps": [
+  {
+   "i": 1,
+   "tool": "overview",
+   "input": {},
+   "ok": true
+  },
+  {
+   "i": 2,
+   "tool": "span_instances",
+   "input": {
+    "name": "control_cycle",
+    "order": "worst",
+    "limit": 10
+   },
+   "ok": true
+  },
+  {
+   "i": 3,
+   "tool": "message_pairs",
+   "input": {
+    "thread": "794651:3"
+   },
+   "ok": true
+  },
+  {
+   "i": 4,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 2042871589,
+    "to_ns": 2047814302
+   },
+   "ok": true,
+   "window": [
+    2042871589,
+    2047814302
+   ]
+  },
+  {
+   "i": 5,
+   "tool": "thread_states",
+   "input": {
+    "thread": "794651:3",
+    "from_ns": 2042871589,
+    "to_ns": 2047814302
+   },
+   "ok": true,
+   "window": [
+    2042871589,
+    2047814302
+   ]
+  },
+  {
+   "i": 6,
+   "tool": "miss_contention",
+   "input": {
+    "span": "control_cycle"
+   },
+   "ok": true
+  },
+  {
+   "i": 7,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "794651:3"
+   },
+   "ok": true
+  },
+  {
+   "i": 8,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "794651:2"
+   },
+   "ok": true
+  },
+  {
+   "i": 9,
+   "tool": "span_instances",
+   "input": {
+    "name": "control_cycle",
+    "order": "worst",
+    "limit": 30
+   },
+   "ok": true
+  },
+  {
+   "i": 10,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 1560258424,
+    "to_ns": 1565026274
+   },
+   "ok": true,
+   "window": [
+    1560258424,
+    1565026274
+   ]
+  },
+  {
+   "i": 11,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 2590343636,
+    "to_ns": 2595042828
+   },
+   "ok": true,
+   "window": [
+    2590343636,
+    2595042828
+   ]
+  },
+  {
+   "i": 12,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 2946168050,
+    "to_ns": 2950434144
+   },
+   "ok": true,
+   "window": [
+    2946168050,
+    2950434144
+   ]
+  },
+  {
+   "i": 13,
+   "tool": "thread_states",
+   "input": {
+    "thread": "794651:2",
+    "from_ns": 1560158424,
+    "to_ns": 1565026274
+   },
+   "ok": true,
+   "window": [
+    1560158424,
+    1565026274
+   ]
+  },
+  {
+   "i": 14,
+   "tool": "thread_states",
+   "input": {
+    "thread": "794651:3",
+    "from_ns": 1560158424,
+    "to_ns": 1565026274
+   },
+   "ok": true,
+   "window": [
+    1560158424,
+    1565026274
+   ]
+  },
+  {
+   "i": 15,
+   "tool": "finding",
+   "input": {
+    "id": "F001"
+   },
+   "ok": true
+  },
+  {
+   "i": 16,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "794651:4"
+   },
+   "ok": true
+  },
+  {
+   "i": 17,
+   "tool": "thread_metrics",
+   "input": {
+    "thread": "794651:5"
+   },
+   "ok": true
+  },
+  {
+   "i": 18,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 2394390026,
+    "to_ns": 2398178529
+   },
+   "ok": true,
+   "window": [
+    2394390026,
+    2398178529
+   ]
+  },
+  {
+   "i": 19,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 2403792931,
+    "to_ns": 2407348066
+   },
+   "ok": true,
+   "window": [
+    2403792931,
+    2407348066
+   ]
+  },
+  {
+   "i": 20,
+   "tool": "window_stats",
+   "input": {
+    "from_ns": 2584603647,
+    "to_ns": 2588199128
+   },
+   "ok": true,
+   "window": [
+    2584603647,
+    2588199128
+   ]
+  },
+  {
+   "i": 21,
+   "tool": "submit_report",
+   "input": {
+    "claims": 26
+   },
+   "ok": false
+  },
+  {
+   "i": 22,
+   "tool": "submit_report",
+   "input": {
+    "claims": 26
+   },
+   "ok": true
+  }
+ ],
+ "report": {
+  "summary": "The worst control_cycle misses in the regression trace are mostly unobserved time: the trace has long stretches with no events on any CPU, which fits the VirtualBox VM being descheduled by its host. That time can't be blamed on any thread. In the worst misses that have no gaps, most of the time is either control itself RUNNING far longer than usual, or control READY on one CPU behind the same-priority sensor thread while the other CPU records almost nothing. That pattern fits a single virtual CPU (vCPU) being stalled by the host. Beyond that, the regression adds two load threads that are not in the baseline (load1 and load2). They run at a higher priority than control and are present in dozens of misses. Against the baseline, the miss rate and sensor's waiting time for a CPU (READY latency) both went up.",
+  "cause": {
+   "category": "unobserved",
+   "threads": [
+    "794651:4",
+    "794651:5",
+    "794651:2"
+   ],
+   "statement": "Most of the worst control_cycle overruns fall in unobserved gaps where no CPU recorded anything, most likely because the host descheduled the VM. That time can't be attributed to a thread. In the misses without gaps, control's own RUNNING time is inflated, or control sits READY behind the same-priority sensor 794651:2 while the other CPU is nearly silent; both look like vCPU stalls the trace can't see. The new higher-priority threads load1 794651:4 and load2 794651:5, absent from the baseline, are a second, real scheduling cause: they preempt or crowd out control in dozens of misses and help explain why the miss rate went up."
+  },
+  "claims": [
+   {
+    "statement": "control_cycle has 2950 instances in the regression trace.",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "count",
+     "value": 2950
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 2950
+    }
+   },
+   {
+    "statement": "416 control_cycle instances exceed the 400 µs budget.",
+    "assertion": {
+     "type": "span_count",
+     "span": "control_cycle",
+     "field": "violations",
+     "value": 416
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 416
+    }
+   },
+   {
+    "statement": "The worst instance, starting at 3837122546 ns, lasts 106.14 ms.",
+    "assertion": {
+     "type": "span_duration",
+     "span": "control_cycle",
+     "start": 3837122546.359052,
+     "ns": 106139082.12752438
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 106139082.12752438
+    }
+   },
+   {
+    "statement": "96.81 ms of that worst instance is unobserved.",
+    "assertion": {
+     "type": "unobserved",
+     "from": 3837122546.359052,
+     "to": 3943261628.4865766,
+     "ns": 96808635.31907034
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 96808635.31907034
+    }
+   },
+   {
+    "statement": "The second-worst instance, starting at 2289100005 ns, lasts 82.15 ms.",
+    "assertion": {
+     "type": "span_duration",
+     "span": "control_cycle",
+     "start": 2289100005.99931,
+     "ns": 82149079.43065548
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 82149079.43065548
+    }
+   },
+   {
+    "statement": "74.74 ms of the second-worst instance is unobserved.",
+    "assertion": {
+     "type": "unobserved",
+     "from": 2289100005.99931,
+     "to": 2371249085.43,
+     "ns": 74742745.11393261
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 74742745.11393261
+    }
+   },
+   {
+    "statement": "The third-worst instance, starting at 1483096176 ns, lasts 74.18 ms.",
+    "assertion": {
+     "type": "span_duration",
+     "span": "control_cycle",
+     "start": 1483096176.1791658,
+     "ns": 74177062.95759249
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 74177062.95759249
+    }
+   },
+   {
+    "statement": "The worst miss with no unobserved time starts at 2042871589 ns and lasts 4.94 ms.",
+    "assertion": {
+     "type": "span_duration",
+     "span": "control_cycle",
+     "start": 2042871589.028235,
+     "ns": 4942712.35285449
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 4942712.35285449
+    }
+   },
+   {
+    "statement": "During that miss, control itself was RUNNING for about 4.53 ms.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "794651:3",
+     "state": "RUNNING",
+     "from": 2042871589,
+     "to": 2047814302,
+     "ns": 4531508.096450567
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 4531508.096450567
+    }
+   },
+   {
+    "statement": "During that miss, control was READY for only about 315 µs.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "794651:3",
+     "state": "READY",
+     "from": 2042871589,
+     "to": 2047814302,
+     "ns": 315433.11475610733
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 315433.11475610733
+    }
+   },
+   {
+    "statement": "In the 4.77 ms miss starting at 1560258424 ns, control was READY for about 4.46 ms.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "794651:3",
+     "state": "READY",
+     "from": 1560258424,
+     "to": 1565026274,
+     "ns": 4461221.686614752
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 4461221.686614752
+    }
+   },
+   {
+    "statement": "In the same window, sensor (same priority) ran about 4.39 ms on CPU 0.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "794651:2",
+     "cpu": 0,
+     "from": 1560258424,
+     "to": 1565026274,
+     "ns": 4394706.737916231
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 4394706.737916231
+    }
+   },
+   {
+    "statement": "In the 4.70 ms miss starting at 2590343636 ns, sensor ran about 4.47 ms on CPU 1.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "794651:2",
+     "cpu": 1,
+     "from": 2590343636,
+     "to": 2595042828,
+     "ns": 4469293.422659874
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 4469293.422659874
+    }
+   },
+   {
+    "statement": "In the same window, control was READY for about 3.80 ms.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "794651:3",
+     "state": "READY",
+     "from": 2590343636,
+     "to": 2595042828,
+     "ns": 3799501.0859150887
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 3799501.0859150887
+    }
+   },
+   {
+    "statement": "In the 4.27 ms miss starting at 2946168050 ns, control itself ran about 4.10 ms on CPU 1.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "794651:3",
+     "cpu": 1,
+     "from": 2946168050,
+     "to": 2950434144,
+     "ns": 4102304.221976757
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 4102304.221976757
+    }
+   },
+   {
+    "statement": "Across all misses, sensor ran 49.5 ms while control was READY and appears in 407 misses.",
+    "assertion": {
+     "type": "miss_contention",
+     "span": "control_cycle",
+     "thread": "794651:2",
+     "ns": 49539404.74016678,
+     "misses": 407
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "49.54 ms in 407 of 407 misses"
+    }
+   },
+   {
+    "statement": "load2 (priority 55, not in the baseline) ran 19.8 ms while control was READY, across 53 misses.",
+    "assertion": {
+     "type": "miss_contention",
+     "span": "control_cycle",
+     "thread": "794651:5",
+     "ns": 19792005.687838435,
+     "misses": 53
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "19.79 ms in 53 of 407 misses"
+    }
+   },
+   {
+    "statement": "load1 (priority 55, not in the baseline) ran 17.1 ms while control was READY, across 61 misses.",
+    "assertion": {
+     "type": "miss_contention",
+     "span": "control_cycle",
+     "thread": "794651:4",
+     "ns": 17096275.268533707,
+     "misses": 61
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "17.10 ms in 61 of 407 misses"
+    }
+   },
+   {
+    "statement": "In the miss starting at 2403792931 ns, load2 ran about 835 µs on CPU 0.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "794651:5",
+     "cpu": 0,
+     "from": 2403792931,
+     "to": 2407348066,
+     "ns": 835060.7318921089
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 835060.7318921089
+    }
+   },
+   {
+    "statement": "In the same window, load1 ran about 688 µs on CPU 1.",
+    "assertion": {
+     "type": "cpu_share",
+     "thread": "794651:4",
+     "cpu": 1,
+     "from": 2403792931,
+     "to": 2407348066,
+     "ns": 687824.9076781273
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 687824.9076781273
+    }
+   },
+   {
+    "statement": "In the same window, control was READY for about 2.11 ms.",
+    "assertion": {
+     "type": "state_time",
+     "thread": "794651:3",
+     "state": "READY",
+     "from": 2403792931,
+     "to": 2407348066,
+     "ns": 2108776.2756443024
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 2108776.2756443024
+    }
+   },
+   {
+    "statement": "The budget violation rate rose from about 7.04 % in the baseline to about 14.10 %.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "span control_cycle",
+     "metric": "budget violation rate",
+     "baseline": 7.043286867204696,
+     "candidate": 14.101694915254237
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "7.043286867204696 -> 14.101694915254237"
+    }
+   },
+   {
+    "statement": "The worst control_cycle duration rose from 79.67 ms in the baseline to 106.14 ms.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "span control_cycle",
+     "metric": "max",
+     "baseline": 79665602.83788061,
+     "candidate": 106139082.12752438
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "79665602.83788061 -> 106139082.12752438"
+    }
+   },
+   {
+    "statement": "Sensor's p99 READY latency rose from about 181 µs in the baseline to 2.80 ms.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "instant-demo/sensor #2",
+     "metric": "ready latency p99",
+     "baseline": 180706.7914853096,
+     "candidate": 2800206.5504403114
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "180706.7914853096 -> 2800206.5504403114"
+    }
+   },
+   {
+    "statement": "The p99 round trip from control to sensor rose from about 163 µs in the baseline to about 404 µs.",
+    "assertion": {
+     "type": "metric_delta",
+     "subject": "ipc instant-demo/control #3 -> instant-demo/sensor",
+     "metric": "roundTrip p99",
+     "baseline": 162576.21493029594,
+     "candidate": 403732.54195165634
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": "162576.21493029594 -> 403732.54195165634"
+    }
+   },
+   {
+    "statement": "Control's p99 READY latency over the whole trace is about 935 µs.",
+    "assertion": {
+     "type": "ready_latency",
+     "thread": "794651:3",
+     "percentile": "p99",
+     "ns": 935325.2265467644
+    },
+    "verdict": {
+     "status": "verified",
+     "actual": 935325.2265467644
+    }
+   }
+  ],
+  "interpretation": [
+   "This is a live capture from a VirtualBox VM, and much of it has no events on any CPU. The largest overruns are mostly this unobserved time, most likely host-side descheduling of the VM, so the trace can't say what happened in them.",
+   "In several of the worst gap-free misses, one thread is shown RUNNING for about 4 ms while the other CPU records almost nothing (CPU 0 shows under 3 µs of busy time in some windows). Normally control needs about 0.3 ms of CPU per cycle and sensor about 0.2 ms per message. Those numbers point to stalls of a single vCPU that are too short to count as trace gaps but still show up as inflated RUNNING time. The overview's finding says the same: RUNNING time may include hypervisor stalls shorter than 5 ms.",
+   "Sensor appears in every miss partly because it is the server control sends to. In the 1560 ms window, control replied and then waited READY for about 4.46 ms behind sensor on the same CPU. This could be round-robin or FIFO ordering between the two priority-50 threads, made worse by the vCPU stall.",
+   "load1 and load2 are new compared with the baseline and run at priority 55, above control's 50. They take CPU from control in dozens of misses, and they are the clearest real software change that would raise the miss rate. Sensor's much higher READY latency fits with them crowding the two CPUs."
+  ],
+  "next_steps": [
+   "Check the hypervisor side: give the VM dedicated host cores or measure steal time, and re-capture on bare metal or with vCPU pinning so per-vCPU stalls can be told apart from real execution time.",
+   "Lower load1 and load2 below control's priority, or restrict them with a runmask (QNX's CPU-affinity mask) to a CPU control does not use, then re-run against the baseline to confirm the violation rate drops.",
+   "Look at the thread states of control, load1 and load2 in the miss at 2403792931–2407348066 ns to confirm the individual preemptions.",
+   "Think about giving sensor a priority, or using a priority-inheritance scheme, so that its work after replying does not delay control on the same CPU."
+  ],
+  "correctionRounds": 0
+ },
+ "stopReason": "report_accepted",
+ "usage": {
+  "inputTokens": 26,
+  "outputTokens": 13018,
+  "cacheReadTokens": 183921,
+  "cacheWriteTokens": 32942,
+  "costUsd": 0.462
+ }
+}

@@ -27,7 +27,7 @@ Definition of done: works · tested · handles errors · documented · integrate
 | Regression comparison (`instant compare`, exit 1 on regression) | ✅ | ✅ | ✅ | ✅ | real captures: FAIL, 20 regressions; runs in CI. On the VM an unchanged baseline re-run also fails (25), so the fix run cannot pass it there ([evidence](evidence/QNX_CAPTURE.md#the-fix-run-recorded-2026-12-03)) |
 | Critical instant scene + orrery view | ✅ | ✅ engine and geometry tests | ✅ empty and fallback picks | ✅ | pick rule printed on screen |
 | Markdown report, PNG evidence card | ✅ | ✅ | — | ✅ | provenance printed on both |
-| AI investigator with claim verification | ✅ | ✅ | ✅ one correction round | ✅ | [eval](evidence/INVESTIGATE_EVAL.md): 8/8 simulator causes, 78 claims verified, 0 contradicted; real capture 13/13 verified, named 1 of the 2 injected changes |
+| AI investigator with claim verification | ✅ | ✅ | ✅ one correction round | ✅ | [eval](evidence/INVESTIGATE_EVAL.md): 8/8 simulator causes, 78 claims verified, 0 contradicted; real capture: run 1 13/13 verified, named the slower server; run 2 26/26 verified, named the load threads |
 | `instant live` (reads `/dev/instant`) | ✅ | ✅ | ✅ | ✅ | `--fail-on-miss` gate |
 | Scheduler simulator (synthetic data) | ✅ | ✅ deterministic | — | ✅ | always labelled synthetic |
 | CLI | ✅ | ✅ | ✅ validation, binary .kev detection | ✅ | |

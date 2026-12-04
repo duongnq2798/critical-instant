@@ -41,7 +41,8 @@ Run with `instant investigate <candidate> --baseline <baseline> -o …` and serv
 
 | Trace | Cost | Claims verified / contradicted / not checkable | Reported cause |
 |---|---|---|---|
-| QNX 8.0 capture, regression vs baseline (VirtualBox) | $0.22 | 13 / 0 / 0 | preemption, `794651:2` (the sensor server) |
+| QNX 8.0 capture, regression vs baseline (VirtualBox), first run | $0.22 | 13 / 0 / 0 | preemption, `794651:2` (the sensor server) |
+| QNX 8.0 capture, regression vs baseline (VirtualBox), second run (2026-12-04) | $0.46 | 26 / 0 / 0 | unobserved time for the worst overruns; preemption, `794651:4 794651:5` (the new load threads) |
 | Synthetic regression vs baseline | $0.18 | 17 / 0 / 0 | preemption, `4106:1 4106:2` (camera workers) |
 
 **The QNX run against what was actually changed.** The regression capture ran the demo as `instant-demo -d 5 -L 55 -n 2 -b 700 -i 15000 -w 90`. Compared with the baseline, that does two things:
@@ -49,7 +50,9 @@ Run with `instant investigate <candidate> --baseline <baseline> -o …` and serv
 1. it raises the sensor server's work per request from 35 µs to 90 µs (`-w 90`);
 2. it adds two priority-55 load threads, each running 700 µs bursts every 15 ms.
 
-The report found the first. It measured, with verified claims, that sensor's CPU use rose from 11.6 % to 16.7 %, and named sensor as the cause in the worst fully observed misses. It did not name the priority-55 load threads. Its interpretation also says that sensor running about 4.4 ms at a stretch may hide VirtualBox stalls shorter than the 5 ms gap threshold, which the trace cannot rule out. The run is published as recorded and was not repeated.
+The first run found the first change. It measured, with verified claims, that sensor's CPU use rose from 11.6 % to 16.7 %, and named sensor as the cause in the worst fully observed misses. It did not name the priority-55 load threads. Its interpretation also says that sensor running about 4.4 ms at a stretch may hide VirtualBox stalls shorter than the 5 ms gap threshold, which the trace cannot rule out.
+
+**Second run (2026-12-04, 22 tool calls, $0.46).** Run after the investigator's tools gained miss contention across all misses (commit ba549d2), on the same two captures, unchanged. It named the second change: with verified claims, load1 and load2 (priority 55, not in the baseline) ran 17.1 ms and 19.8 ms while control was READY, in 61 and 53 misses, and its cause statement calls them "a second, real scheduling cause". It put the largest overruns on unobserved time (96.81 ms of the 106.14 ms worst instance). The first change shows up in its verified numbers (sensor ran 49.5 ms while control was READY and appears in 407 misses; the control-to-sensor round trip p99 rose from about 163 µs to about 404 µs), but its interpretation reads sensor's long runs as vCPU stalls and same-priority ordering, not as more work per request. So neither run names both changes on its own. Both runs are published as recorded: [`qnx-regression.json`](../../examples/investigations/qnx-regression.json) and [`qnx-regression-v2.json`](../../examples/investigations/qnx-regression-v2.json); the web app opens the newer one and lists both.
 
 ## Re-checked with the stricter verifier
 
@@ -62,4 +65,5 @@ On 2026-12-01 the verifier was tightened after review: time the trace did not ob
 | Smoke test (synthetic regression) | $0.13 |
 | Ground-truth eval, 8 runs | $0.99 |
 | Recorded runs, 2 | $0.40 |
-| **Total** | **$1.52** |
+| QNX re-run with miss contention (2026-12-04) | $0.46 |
+| **Total** | **$1.98** |

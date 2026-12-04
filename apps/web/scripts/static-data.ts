@@ -35,7 +35,9 @@ writeFileSync(join(OUT, 'data', 'index.json'), JSON.stringify(items));
 
 const runs = readdirSync(join(ROOT, 'examples/investigations'))
   .filter((f) => f.endsWith('.json'))
-  .map((f) => JSON.parse(readFileSync(join(ROOT, 'examples/investigations', f), 'utf8')));
+  .map((f) => JSON.parse(readFileSync(join(ROOT, 'examples/investigations', f), 'utf8')))
+  // newest first, as the API lists them, so the Investigate view opens the latest run of a trace
+  .sort((p, q) => String(q.startedAt).localeCompare(String(p.startedAt)));
 writeFileSync(join(OUT, 'data', 'investigations.json'), JSON.stringify(runs));
 
 console.log(`static-data: ${items.length} traces, ${runs.length} recorded investigations -> ${OUT}`);

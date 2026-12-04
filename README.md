@@ -85,21 +85,21 @@ Critical Instant does that reading deterministically:
 
 The rules say *what* went wrong. `instant investigate` goes after *why*. Claude (`claude-opus-5-5`) walks the trace through read-only tools: overview, span instances, per-window state time, thread states. It then submits a report in which every factual statement carries a machine-checkable assertion, for example "thread 794651:3 was READY for 4.46 ms between t₁ and t₂". The engine recomputes each assertion from the trace and marks it **verified**, **contradicted** (with the real value) or **not checkable**. If a claim is contradicted, Claude gets one chance to correct it. Any claim still wrong after that stays in the report, struck through. The summary, the cause statement and the interpretation are Claude’s own words and are labelled "not checked".
 
-Excerpt of the recorded run ([full run](examples/investigations/qnx-regression.json)):
+Excerpt of the latest recorded run ([full run](examples/investigations/qnx-regression-v2.json)):
 
 ```
 $ instant investigate regression.txt.gz --baseline baseline.txt.gz -o run.json
-Investigation of qnx80-vbox-regression.txt.gz (live) vs qnx80-vbox-baseline.txt.gz · claude-opus-5-5 · 14 tool calls · $0.22
-  [verified] control_cycle exceeded its 400 µs budget 416 times.
-  [verified] During the 4.77 ms miss starting at 1560258424 ns, control was READY for 4.46 ms.
-  [verified] In that same window, sensor ran for 4.39 ms on CPU 0.
+Investigation of qnx80-vbox-regression.txt.gz (live) vs qnx80-vbox-baseline.txt.gz · claude-opus-5-5 · 22 tool calls · $0.46
+  [verified] 416 control_cycle instances exceed the 400 µs budget.
   [verified] 96.81 ms of that worst instance is unobserved.
+  [verified] load2 (priority 55, not in the baseline) ran 19.8 ms while control was READY, across 53 misses.
+  [verified] load1 (priority 55, not in the baseline) ran 17.1 ms while control was READY, across 61 misses.
   ...
 ```
 
 - **Measured, not claimed.**
   - On 8 simulator scenarios with a known injected fault, the reported cause matched every time, and none of the 78 claims was contradicted ($0.99 in total).
-  - On the real QNX regression capture, Claude found one of the two changes the run made: the slower sensor server. It did not name the priority-55 load threads.
+  - On the real QNX regression capture, the first run (13 of 13 claims verified, $0.22) found the slower sensor server but not the priority-55 load threads. A second run, after the tools gained miss contention, named the load threads (26 of 26 verified, $0.46); it measured the sensor's slowdown but read it as VM stalls. Neither run names both changes on its own; both are published.
   - The exact numbers and limits are in [INVESTIGATE_EVAL.md](docs/evidence/INVESTIGATE_EVAL.md).
 - **No key needed to see it.** The recorded runs in [`examples/investigations`](examples/investigations) appear in the web app under Investigate, labelled "Recorded run".
 - **Your own runs** need `ANTHROPIC_API_KEY` in your shell and cost about $0.05–0.25 each (measured on the bundled traces). Tools are read-only and the trace never leaves your machine except as tool results sent to the Claude API.

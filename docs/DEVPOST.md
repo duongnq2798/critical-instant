@@ -116,9 +116,9 @@ The AI investigator, measured ([evidence](evidence/INVESTIGATE_EVAL.md)):
 
 - **Simulator scenarios:** on 8 scenarios with a known injected fault, the reported cause matched every time. 78 claims were verified and none contradicted. Total cost: $0.99.
 - **Real QNX regression capture:**
-  - 13 of 13 claims were verified, for $0.22.
-  - It identified one of the two changes the run made: the sensor server doing more work per request.
-  - It did not name the priority-55 load threads. We publish that run as recorded.
+  - First run: 13 of 13 claims verified, for $0.22. It identified the sensor server doing more work per request, but not the priority-55 load threads.
+  - Second run, after the investigator's tools gained miss contention across all misses: 26 of 26 claims verified, for $0.46. It named the priority-55 load threads (not in the baseline, present in 61 and 53 misses) and put the largest overruns on unobserved time. It measured the sensor's slowdown (round trip p99 163 to 404 µs) but read it as VM stalls, not more work.
+  - Neither run names both changes on its own. We publish both as recorded.
 
 ## What we learned
 

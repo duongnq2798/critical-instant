@@ -14,6 +14,7 @@ const TOOL_WORDS: Record<string, string> = {
   window_stats: 'Measured a window',
   thread_states: 'Read one thread’s states',
   thread_metrics: 'Read one thread’s metrics',
+  message_pairs: 'Read the message-passing pairs',
   submit_report: 'Submitted the report',
 };
 /** Assertion types whose numbers are durations in ns; the rest are counts or percentages. */
