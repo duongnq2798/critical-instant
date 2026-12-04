@@ -12,7 +12,11 @@ export interface AnalysisResult {
 }
 
 export function analyzeTrace(trace: ParsedTrace, opts: AnalyzeOptions = {}): AnalysisResult {
-  const model = buildModel(trace);
+  return analyzeModel(trace, buildModel(trace), opts);
+}
+
+/** The analysis of a model already built (the in-browser engine reports the model and the analysis as separate stages). */
+export function analyzeModel(trace: ParsedTrace, model: TraceModel, opts: AnalyzeOptions = {}): AnalysisResult {
   const latencyThr = opts.latencyThresholdNs ?? 200_000;
   const starveThr = opts.starvationThresholdNs ?? 5_000_000;
   const windowNs = opts.windowNs ?? 10_000_000;

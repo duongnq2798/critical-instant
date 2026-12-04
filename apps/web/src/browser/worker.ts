@@ -3,7 +3,7 @@
 // questions as the HTTP API (apps/api/src/server.ts), so the views do not know which one they use.
 // Bundled traces come with analyses computed at build time by this same engine; a trace you add is
 // parsed and analyzed here, and never leaves the browser.
-import { analyzeTrace, compareAnalyses, parseTraceText, renderMarkdownReport, timelineWindow, windowStats, QueryError, criticalInstant, parsePick } from '../../../../packages/trace-engine/src/index.ts';
+import { analyzeModel, analyzeTrace, buildModel, compareAnalyses, parseTraceText, renderMarkdownReport, timelineWindow, windowStats, QueryError, criticalInstant, parsePick } from '../../../../packages/trace-engine/src/index.ts';
 import type { Analysis, Provenance, TraceModel } from '../../../../packages/trace-engine/src/index.ts';
 
 interface Rec { id: string; name: string; provenance: Provenance; createdAt: string; bytes: number; analysis: Analysis }
@@ -132,8 +132,10 @@ const ops: Record<string, (...a: never[]) => unknown> = {
     const parsed = parseTraceText(text);
     progress('parsed');
     if (parsed.events.length === 0) throw new Fail(422, 'no-events', 'No trace events found. Add traceprinter text output (convert .kev files with traceprinter first).');
-    const { analysis, model: m } = analyzeTrace(parsed);
+    // each stage is reported when it is done: threads rebuilt, then spans checked against budgets, then the instant
+    const built = buildModel(parsed);
     progress('model');
+    const { analysis, model: m } = analyzeModel(parsed, built);
     progress('spans');
     const scene = criticalInstant(m);
     progress('contention');

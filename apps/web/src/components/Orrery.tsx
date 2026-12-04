@@ -5,7 +5,7 @@ import type { ReactElement, RefObject } from 'react';
 import type { InstantScene } from '../api.ts';
 import type { Body } from './orreryGeom.ts';
 import { fmtInt } from '../lib.tsx';
-import { C, RAD, VIEW, arcPath, armTagSpot, crankStep, describe, HUB_LINES, ringLabelLines, tagObstacles, endWord, labelSpot, layout, limbTicks, ledgerAt, ledgerRest, ledgerRows, onCpu, peakTime, pol, threadName, armTagText, skyBudgetRadius, skyPoint, slowdown, stateAt, timeAngle, victimCaption } from './orreryGeom.ts';
+import { C, RAD, VIEW, arcPath, armTagSpot, crankStep, describe, HUB_LINES, ringLabelLines, tagObstacles, endWord, labelSpot, layout, limbTicks, ledgerAt, ledgerRest, ledgerRows, onCpu, peakTime, pol, threadName, armTagText, skyBudgetRadius, skyPoint, skyScaleWords, skyWords, slowdown, stateAt, timeAngle, victimCaption } from './orreryGeom.ts';
 import { verdict } from './verdict.ts';
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -71,16 +71,16 @@ export function useInstantClock(scene: InstantScene, playMs = 4000, active = tru
 const star = (x: number, y: number, s: number) =>
   `M${x},${y - s}L${x + s * 0.28},${y - s * 0.28}L${x + s},${y}L${x + s * 0.28},${y + s * 0.28}L${x},${y + s}L${x - s * 0.28},${y + s * 0.28}L${x - s},${y}L${x - s * 0.28},${y - s * 0.28}Z`;
 
-const Sky = memo(function Sky({ scene }: { scene: InstantScene }) {
+const Sky = memo(function Sky({ scene, maxUs }: { scene: InstantScene; maxUs?: number }) {
   const budget = scene.span.budgetNs;
-  const br = skyBudgetRadius(scene);
+  const br = skyBudgetRadius(scene, maxUs);
   const D = scene.trace.durationNs;
   const at = ((scene.instance.start - scene.trace.start) / D) * 360;
   const [px0, py0] = pol(RAD.sky0 - 4, at);
   const [px1, py1] = pol(RAD.sky1 + 8, at);
   const dots = { ok: '', over: '' };
   for (const [s, d] of scene.sky) {
-    const [x, y] = skyPoint(scene, s, d);
+    const [x, y] = skyPoint(scene, s, d, maxUs);
     const over = budget != null && d * 1000 > budget;
     const r = over ? 1.5 : 1.05;
     dots[over ? 'over' : 'ok'] += `M${(x - r).toFixed(1)},${y.toFixed(1)}a${r},${r} 0 1 0 ${2 * r},0a${r},${r} 0 1 0 ${-2 * r},0`;
@@ -146,7 +146,7 @@ const Limb = memo(function Limb({ scene }: { scene: InstantScene }) {
 });
 
 /** One CPU arm. The angle is kept unwrapped so the CSS transition always turns the short way. */
-function Arm({ cpu, r, a, empty }: { cpu: number; r: number; a: number; empty: boolean }) {
+function Arm({ r, a, empty }: { r: number; a: number; empty: boolean }) {
   const turn = useRef(a);
   const d = ((a - turn.current + 540) % 360) - 180;
   turn.current += d;
@@ -172,7 +172,8 @@ function ArmTag({ cpu, a, body, avoid }: { cpu: number; a: number; body: Body | 
   );
 }
 
-export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene; x: number; mode?: 'hero' | 'full' | 'sky'; title: string }) {
+/** skyMaxUs puts the sky on a given outer edge, so two skies side by side share one scale. */
+export function Orrery({ scene, x, mode = 'full', title, skyMaxUs: maxUs }: { scene: InstantScene; x: number; mode?: 'hero' | 'full' | 'sky'; title: string; skyMaxUs?: number }) {
   const lay = useMemo(() => layout(scene), [scene]);
   const arms = (mode === 'sky' ? [] : Array.from({ length: scene.trace.cpus }, (_, c) => c)).map((cpu) => {
     const t = onCpu(scene, cpu, x);
@@ -180,7 +181,8 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
     return { cpu, r: b?.r ?? 34, a: b?.a ?? (cpu * 360) / scene.trace.cpus, empty: !b, body: b };
   });
   // For screen readers: the same verdict the page leads with (the wait and its budget multiple), then the dial at its peak.
-  const peakDesc = useMemo(() => `${verdict(scene)?.text ?? scene.pick.text} At the peak of the wait: ${describe(scene, peakTime(scene))}`, [scene]);
+  // A sky alone says what its dots are instead.
+  const peakDesc = useMemo(() => (mode === 'sky' ? skyWords(scene, maxUs) : `${verdict(scene)?.text ?? scene.pick.text} At the peak of the wait: ${describe(scene, peakTime(scene))}`), [scene, mode, maxUs]);
   const victim = scene.threads.find((t) => t.key === scene.span.victim)!;
   const timed = mode !== 'sky';
   const rec = victim.iv.filter((i) => i[2] === 'RUNNING' || i[2] === 'READY');
@@ -194,7 +196,7 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
   return (
     <div className="orr-layers">
     <svg className={`orr orr-${mode} orr-bg`} viewBox={`0 0 ${VIEW} ${VIEW}`} aria-hidden="true">
-      <Sky scene={scene} />
+      <Sky scene={scene} maxUs={maxUs} />
       {timed && <Limb scene={scene} />}
     </svg>
     <svg className={`orr orr-${mode}`} viewBox={`0 0 ${VIEW} ${VIEW}`} role="img" aria-label={title}>
@@ -233,7 +235,7 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
         </text>
       </g>
       {arms.map((p) => (
-        <Arm key={p.cpu} {...p} />
+        <Arm key={p.cpu} r={p.r} a={p.a} empty={p.empty} />
       ))}
       {lay.bodies.map((b) => {
         const t = scene.threads.find((q) => q.key === b.key)!;
@@ -442,7 +444,7 @@ export function OrreryLegend({ scene, clock }: { scene: InstantScene; clock?: Cl
     <p className="orr-legend">
       Orbit radius = thread priority (closer to the microkernel runs first); the inner ring holds procnto's own threads. Angle on an orbit is layout only. Arms = the {scene.trace.cpus} CPUs, each pointing at the thread it ran.
       {scene.threads.some((t) => t.inBaseline === false) && ' Red star = a thread with no counterpart in the baseline.'}
-      {scene.sky.length > 0 && ` Outer ring = all ${fmtInt(scene.sky.length)} runs of ${scene.span.name} in the capture, by time (around) and duration (outward); red = over budget, grey band = no events on any CPU.`}
+      {scene.sky.length > 0 && ` Outer ring = all ${fmtInt(scene.sky.length)} runs of ${scene.span.name} in the capture, by time (around) and duration (outward, ${skyScaleWords(scene)}); red = over budget, outside the dashed budget ring; grey band = no events on any CPU.`}
       {clock && ` Plays ${fmtInt(Math.round(clock.slow))}× slower than real time.`}
     </p>
     </details>

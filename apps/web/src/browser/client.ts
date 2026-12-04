@@ -27,7 +27,7 @@ function get(): Worker {
 }
 
 /** Like call, and onProgress hears each stage the worker reports before the result. */
-export function callWithProgress<T>(op: string, onProgress: (stage: string) => void, ...args: unknown[]): Promise<T> {
+export function callWithProgress<T>(op: string, onProgress: ((stage: string) => void) | undefined, ...args: unknown[]): Promise<T> {
   const n = ++seq;
   return new Promise<T>((res, rej) => {
     pending.set(n, { res: res as (v: unknown) => void, rej, onProgress });
@@ -36,9 +36,5 @@ export function callWithProgress<T>(op: string, onProgress: (stage: string) => v
 }
 
 export function call<T>(op: string, ...args: unknown[]): Promise<T> {
-  const n = ++seq;
-  return new Promise<T>((res, rej) => {
-    pending.set(n, { res: res as (v: unknown) => void, rej });
-    get().postMessage({ n, op, args, base: new URL('data/', document.baseURI).href });
-  });
+  return callWithProgress<T>(op, undefined, ...args);
 }

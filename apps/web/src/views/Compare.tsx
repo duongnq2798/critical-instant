@@ -3,7 +3,7 @@ import type { ChainDelta, ChainHopDelta, MetricDelta, SpanInstances, Stats, Trac
 import { BudgetStrip, budgetScale } from '../components/BudgetStrip.tsx';
 import { Empty, ErrorBox, Glyph, Loading, ProvBadge, fmtInt, fmtNs, go, useAsync } from '../lib.tsx';
 import { Orrery } from '../components/Orrery.tsx';
-import { threadName } from '../components/orreryGeom.ts';
+import { skyDur, skyMaxUs, skyScaleWords, threadName } from '../components/orreryGeom.ts';
 
 const fmtVal = (d: MetricDelta, v: number) => (d.unit === 'ns' ? fmtNs(v) : `${v.toFixed(1)}${d.unit === '%' ? '%' : ''}`);
 
@@ -198,16 +198,24 @@ function Skies({ base, cand }: { base: string; cand: string }) {
   const [b] = useAsync(() => (span ? api.instant(base, { span }).catch(() => null) : Promise.resolve(null)), [base, span]);
   if (c.status !== 'ready' || !c.data || !c.data.sky.length || b.status !== 'ready' || !b.data) return null;
   const fresh = c.data.threads.filter((t) => t.inBaseline === false).map((t) => threadName(c.data!.threads, t.key));
+  // one outer edge for both, so the same distance from the centre is the same duration on the left and the right
+  const maxUs = Math.max(skyMaxUs(b.data), skyMaxUs(c.data));
   return (
     <section className="skies" aria-labelledby="skies-h">
       <h2 id="skies-h">
         Two skies: <span className="ledger">{c.data.span.name}</span>
       </h2>
-      <p className="muted skies-lead">Each dot is one run, placed by when it started (around) and how long it took (outward). Red dots missed the budget.</p>
+      <p className="muted skies-lead">Each dot is one run, placed by when it started (around) and how long it took (outward, {skyScaleWords(c.data, maxUs)}; both skies share this scale).</p>
+      <ul className="skies-key" aria-label="Key">
+        <li><i className="k-dot" aria-hidden="true" /> a run within the budget</li>
+        <li><i className="k-dot is-over" aria-hidden="true" /> a run over the budget</li>
+        {c.data.span.budgetNs != null && <li><i className="k-ring" aria-hidden="true" /> the budget, {skyDur(c.data.span.budgetNs / 1000)}</li>}
+        <li><i className="k-gap" aria-hidden="true" /> no events on any CPU (not observed)</li>
+      </ul>
       <div className="skies-row">
         <figure>
           <div className="orr-stage">
-            <Orrery scene={b.data} x={0} mode="sky" title={`Baseline: ${b.data.totals.misses} of ${b.data.totals.instances} runs missed`} />
+            <Orrery scene={b.data} x={0} mode="sky" skyMaxUs={maxUs} title={`Baseline: ${b.data.totals.misses} of ${b.data.totals.instances} runs missed`} />
           </div>
           <figcaption>
             Baseline · {fmtInt(b.data.totals.misses)} of {fmtInt(b.data.totals.instances)} runs missed
@@ -215,7 +223,7 @@ function Skies({ base, cand }: { base: string; cand: string }) {
         </figure>
         <figure>
           <div className="orr-stage">
-            <Orrery scene={c.data} x={0} mode="sky" title={`Candidate: ${c.data.totals.misses} of ${c.data.totals.instances} runs missed`} />
+            <Orrery scene={c.data} x={0} mode="sky" skyMaxUs={maxUs} title={`Candidate: ${c.data.totals.misses} of ${c.data.totals.instances} runs missed`} />
           </div>
           <figcaption>
             Candidate · {fmtInt(c.data.totals.misses)} of {fmtInt(c.data.totals.instances)} runs missed

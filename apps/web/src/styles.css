@@ -515,6 +515,13 @@ td.num, th.num { text-align: right; font-family: var(--font-ledger); font-varian
 .skies { margin: 4px 0 24px; }
 .skies h2 { font: 400 28px var(--font-display); margin: 0; }
 .skies-lead { font-size: 13px; margin: 4px 0 10px; }
+.skies-key { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--ink-2); }
+.skies-key li { display: inline-flex; align-items: center; gap: 6px; }
+.skies-key i { display: inline-block; flex: none; }
+.skies-key .k-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+.skies-key .k-dot.is-over { background: var(--crit); }
+.skies-key .k-ring { width: 16px; border-top: 1.5px dashed var(--warn); }
+.skies-key .k-gap { width: 16px; height: 9px; background: var(--surface-2); outline: 1px solid var(--line); }
 .skies-row { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .skies figure { margin: 0; min-width: 0; }
 .skies figcaption { font: 400 13px var(--font-ledger); color: var(--muted); text-align: center; margin-top: 4px; }

@@ -2,7 +2,7 @@ export * from './types.ts';
 export { parseTraceText, parseArgs } from './parse.ts';
 export type { ParseOptions } from './parse.ts';
 export { buildModel, whoRan, threadKey, threadLabel } from './model.ts';
-export { analyzeTrace } from './analyze.ts';
+export { analyzeModel, analyzeTrace } from './analyze.ts';
 export type { AnalysisResult } from './analyze.ts';
 export { HEALTH_PENALTY, healthPenalty, healthScore } from './health.ts';
 export { compareAnalyses } from './compare.ts';

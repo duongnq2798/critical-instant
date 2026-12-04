@@ -6,13 +6,13 @@ import { Home } from './views/Home.tsx';
 import { Overview } from './views/Overview.tsx';
 import { Timeline } from './views/Timeline.tsx';
 import { Threads } from './views/Threads.tsx';
-import { Compare } from './views/Compare.tsx';
 import { Library } from './views/Library.tsx';
 import { Capture } from './views/Capture.tsx';
 import { Investigate } from './views/Investigate.tsx';
 import { Instant } from './views/Instant.tsx';
 // The story loads on intent: it is not part of the first paint.
 const Story = lazy(() => import('./views/Story.tsx').then((m) => ({ default: m.Story })));
+const Compare = lazy(() => import('./views/Compare.tsx').then((m) => ({ default: m.Compare })));
 
 export function App() {
   const route = useRoute();
@@ -130,7 +130,11 @@ export function App() {
         {view === 'timeline' && traceId && <Timeline id={traceId} q={route.q} />}
         {view === 'threads' && traceId && <Threads id={traceId} />}
         {view === 'investigate' && traceId && <Investigate id={traceId} q={route.q} readOnly={readOnly} inBrowser={inBrowser} />}
-        {view === 'compare' && <Compare traces={list} q={route.q} />}
+        {view === 'compare' && (
+          <Suspense fallback={<div className="page"><Loading label="Opening the regression gate" /></div>}>
+            <Compare traces={list} q={route.q} />
+          </Suspense>
+        )}
         {view === 'traces' && <Library traces={traces} reload={reload} readOnly={readOnly} inBrowser={inBrowser} />}
         {view === 'capture' && <Capture />}
         {view === 'story' && (

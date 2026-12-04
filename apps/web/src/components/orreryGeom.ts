@@ -326,12 +326,38 @@ export function ledgerRows(scene: InstantScene): InstantScene['ledger'] {
 /** Degrees on the limb for a time relative to release (window start = 0°, window end = 360°). */
 export const timeAngle = (scene: InstantScene, ns: number) => ((ns - scene.windowNs[0]) / (scene.windowNs[1] - scene.windowNs[0])) * 360;
 
-const skyMax = (scene: InstantScene) => Math.max(30_000, ...scene.sky.map((s) => s[1]));
-const skyR = (scene: InstantScene, durUs: number) =>
-  RAD.sky0 + Math.min(1, Math.max(0, Math.log10(Math.max(durUs, 1) / 40) / Math.log10(skyMax(scene) / 40))) * (RAD.sky1 - RAD.sky0);
-/** Sky dot: angle = start in the capture, radius = log duration. */
-export const skyPoint = (scene: InstantScene, startUs: number, durUs: number) => pol(skyR(scene, durUs), ((startUs * 1000) / scene.trace.durationNs) * 360);
-export const skyBudgetRadius = (scene: InstantScene) => (scene.span.budgetNs ? skyR(scene, scene.span.budgetNs / 1000) : null);
+/** The sky's inner edge: runs this short or shorter sit on it. */
+export const SKY_MIN_US = 40;
+const SKY_MAX = new WeakMap<InstantScene, number>();
+/** The sky's outer edge in µs: 30 ms, or the scene's slowest run when that is longer (once per scene). */
+export function skyMaxUs(scene: InstantScene): number {
+  let v = SKY_MAX.get(scene);
+  if (v == null) {
+    v = 30_000;
+    for (const s of scene.sky) if (s[1] > v) v = s[1];
+    SKY_MAX.set(scene, v);
+  }
+  return v;
+}
+const skyR = (scene: InstantScene, durUs: number, maxUs = skyMaxUs(scene)) =>
+  RAD.sky0 + Math.min(1, Math.max(0, Math.log10(Math.max(durUs, 1) / SKY_MIN_US) / Math.log10(maxUs / SKY_MIN_US))) * (RAD.sky1 - RAD.sky0);
+/** Sky dot: angle = start in the capture, radius = log duration. Pass maxUs to put two skies on one scale. */
+export const skyPoint = (scene: InstantScene, startUs: number, durUs: number, maxUs?: number) => pol(skyR(scene, durUs, maxUs), ((startUs * 1000) / scene.trace.durationNs) * 360);
+export const skyBudgetRadius = (scene: InstantScene, maxUs?: number) => (scene.span.budgetNs ? skyR(scene, scene.span.budgetNs / 1000, maxUs) : null);
+
+/** A duration in µs, short: "400 µs", "106.1 ms". */
+export const skyDur = (us: number) => (us >= 1000 ? `${+(us / 1000).toFixed(1)} ms` : `${+us.toFixed(1)} µs`);
+
+/** The sky's scale in words: the inner and outer edge of the log-scale duration axis. */
+export const skyScaleWords = (scene: InstantScene, maxUs = skyMaxUs(scene)) =>
+  `log scale, ${SKY_MIN_US} µs or less at the inner edge, ${skyDur(maxUs)} at the outer`;
+
+/** A sky on its own, in one sentence for screen readers: its runs, its scale and how many missed the budget. */
+export function skyWords(scene: InstantScene, maxUs = skyMaxUs(scene)): string {
+  const b = scene.span.budgetNs;
+  const head = `${scene.sky.length.toLocaleString('en-US')} runs of ${scene.span.name ?? 'the span'}, placed around by start time in the capture and outward by duration (${skyScaleWords(scene, maxUs)}).`;
+  return b == null ? head : `${head} ${scene.totals.misses.toLocaleString('en-US')} ran over the ${skyDur(b / 1000)} budget: red, outside the dashed ring.`;
+}
 
 /** How many times slower than real time the window plays in playMs. */
 export const slowdown = (scene: InstantScene, playMs: number) => playMs / ((scene.windowNs[1] - scene.windowNs[0]) / 1e6);

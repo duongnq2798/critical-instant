@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MIN_RING_GAP, armTagText, threadName, fixedLabelBoxes, labelBoxes, prioGroups, arcPath, crankStep, describe, endWord, instantHref, layout, ledgerAt, ledgerRest, ledgerRows, limbTicks, readyUpTo, onCpu, peakTime, pol, shortName, slowdown, stateAt, timeAngle, victimCaption } from '../src/components/orreryGeom.ts';
+import { MIN_RING_GAP, RAD, skyPoint, SKY_MIN_US, skyBudgetRadius, skyMaxUs, skyWords, armTagText, threadName, fixedLabelBoxes, labelBoxes, prioGroups, arcPath, crankStep, describe, endWord, instantHref, layout, ledgerAt, ledgerRest, ledgerRows, limbTicks, readyUpTo, onCpu, peakTime, pol, shortName, slowdown, stateAt, timeAngle, victimCaption } from '../src/components/orreryGeom.ts';
 import type { InstantScene } from '../../../packages/trace-engine/src/instant.ts';
 
 const scene: InstantScene = JSON.parse(readFileSync(new URL('../public/scenes/qnx-regression.json', import.meta.url), 'utf8'));
@@ -307,4 +307,28 @@ test('the scene names threads the same on the dial, in the sentences and in desc
   for (const b of lay.bodies) assert.equal(b.name, threadName(s.threads, b.key));
   const v = threadName(s.threads, s.span.victim);
   assert.ok(describe(s, peakTime(s)).includes(`. ${v} `));
+});
+
+test('sky scale: worst run or 30 ms at the edge, and two skies can share one edge', () => {
+  const s = scene;
+  const worst = Math.max(...s.sky.map((q) => q[1]));
+  assert.equal(skyMaxUs(s), Math.max(30_000, worst));
+  // a run at the shared edge sits on the outer ring; on a wider shared scale the same run moves inward
+  const r = (maxUs?: number) => Math.hypot(...(skyPoint(s, 0, worst, maxUs).map((v) => v - 410) as [number, number]));
+  assert.ok(Math.abs(r() - RAD.sky1) < 1e-6);
+  assert.ok(r(worst * 4) < RAD.sky1 - 1);
+  assert.ok(skyBudgetRadius(s, worst * 4)! < skyBudgetRadius(s)!);
+  // at or under the inner edge's duration, a run sits on the inner ring
+  assert.ok(Math.abs(Math.hypot(...(skyPoint(s, 0, SKY_MIN_US / 2).map((v) => v - 410) as [number, number])) - RAD.sky0) < 1e-6);
+});
+
+test('skyWords: counts the runs and the misses from the sky itself and names the scale', () => {
+  const s = scene;
+  const over = s.totals.misses;
+  // the dots agree with the engine's count: a run over budget is drawn over it
+  assert.equal(s.sky.filter(([, d]) => d * 1000 > s.span.budgetNs!).length, over);
+  const w = skyWords(s);
+  assert.ok(w.startsWith(`${s.sky.length.toLocaleString('en-US')} runs of ${s.span.name}`), w);
+  assert.ok(w.includes(`log scale, ${SKY_MIN_US} µs or less at the inner edge`), w);
+  assert.ok(w.includes(`${over.toLocaleString('en-US')} ran over the 400 µs budget`), w);
 });

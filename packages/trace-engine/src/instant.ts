@@ -227,6 +227,8 @@ export function criticalInstant(model: TraceModel, opts: InstantOptions = {}): I
   }
   threads.sort((p, q) => (q.prio ?? -1) - (p.prio ?? -1) || p.key.localeCompare(q.key));
   const us = (ns: number) => Math.round(ns / 1000);
+  // Sky durations round up, so a run the engine counts over budget (duration > budget) is drawn over it too:
+  // 400.4 µs rounded to 400 would read as on budget.
 
   return {
     version: 1,
@@ -239,7 +241,7 @@ export function criticalInstant(model: TraceModel, opts: InstantOptions = {}): I
     ledger: [...c.ns].map(([key, ns]) => ({ key, ns: Math.round(ns) })).sort((p, q) => q.ns - p.ns),
     readyNs: Math.round(c.ready),
     unobservedNs: unobserved,
-    sky: inst ? all.map((s) => [us(s.start - model.start), us(s.duration)] as [number, number]) : [],
+    sky: inst ? all.map((s) => [us(s.start - model.start), Math.ceil(s.duration / 1000)] as [number, number]) : [],
     gaps: model.gaps.map((g) => [us(g.start - model.start), us(g.end - model.start)] as [number, number]),
     totals: { instances: all.length, misses: over.length, observedMisses: observed.length, sameContenders },
   };

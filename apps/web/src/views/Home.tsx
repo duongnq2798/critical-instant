@@ -8,12 +8,15 @@ import { Crank, Orrery, OrreryLedger, OrreryLegend, useInstantClock, useOnScreen
 import { PlainTerm } from '../components/PlainTerm.tsx';
 import { verdict } from '../components/verdict.ts';
 
+/** The capture the hero's scene is built from, and its baseline (apps/web/scripts/hero-scene.ts writes scenes/<trace>.json). */
+const HERO = { trace: 'qnx-regression', base: 'qnx-baseline' } as const;
+
 /**
- * The precomputed critical instant of the bundled QNX regression capture (apps/web/scripts/hero-scene.ts).
+ * The precomputed critical instant of the bundled QNX regression capture.
  * Fetched at once, not after the trace list, so the hero's two-column layout is there from the first paint.
  */
 function useHeroScene() {
-  return useAsync<InstantScene | null>(() => fetch(new URL('scenes/qnx-regression.json', document.baseURI)).then((r) => (r.ok ? r.json() : null)).catch(() => null), [])[0];
+  return useAsync<InstantScene | null>(() => fetch(new URL(`scenes/${HERO.trace}.json`, document.baseURI)).then((r) => (r.ok ? r.json() : null)).catch(() => null), [])[0];
 }
 
 function HeroOrrery({ scene }: { scene: InstantScene }) {
@@ -72,7 +75,7 @@ function Tour({ id, live, ev }: { id: string; live: boolean; ev?: Evidence }) {
 }
 
 /** Prefer the real QNX capture; fall back to the synthetic demo only when it is missing. */
-const HERO_ORDER = ['qnx-regression', 'sample-regression'];
+const HERO_ORDER = [HERO.trace, 'sample-regression'];
 
 export function Home({ traces }: { traces: Async<TraceSummary[]> }) {
   const list = traces.status === 'ready' ? traces.data : [];
@@ -86,6 +89,10 @@ export function Home({ traces }: { traces: Async<TraceSummary[]> }) {
   const heroScene = useHeroScene();
   const scene = heroScene.status === 'ready' ? heroScene.data : null;
   const showOrr = heroScene.status === 'loading' || !!scene;
+  // The hero's links open its capture only where this server lists it (a server with other traces gets the demo button).
+  const has = (id: string) => traces.status !== 'ready' || list.some((t) => t.id === id);
+  const heroLinks = showOrr && has(HERO.trace);
+  const heroT = encodeURIComponent(HERO.trace);
 
   return (
     <div className="page home" style={{ maxWidth: 1440 }}>
@@ -105,9 +112,9 @@ export function Home({ traces }: { traces: Async<TraceSummary[]> }) {
           )}
           <div className="hero-actions">
             {showOrr && <a className="btn btn-primary" href="#/story">Read the story in plain words</a>}
-            {showOrr && <a className="btn" href="#/t/qnx-regression/instant?base=qnx-baseline">Open this instant</a>}
-            {showOrr ? (
-              <a className="btn" href="#/t/qnx-regression/overview">Open the QNX 8.0 capture</a>
+            {heroLinks && <a className="btn" href={`#/t/${heroT}/instant${has(HERO.base) ? `?base=${encodeURIComponent(HERO.base)}` : ''}`}>Open this instant</a>}
+            {heroLinks ? (
+              <a className="btn" href={`#/t/${heroT}/overview`}>Open the QNX 8.0 capture</a>
             ) : (
               demo && (
                 <a className="btn btn-primary" href={`#/t/${encodeURIComponent(demo.id)}/overview`}>
