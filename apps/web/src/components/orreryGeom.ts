@@ -40,6 +40,10 @@ export interface Body {
   r: number;
   a: number;
   victim: boolean;
+  /** Its name is drawn. On a crowded dial only the threads the scene is about keep a visible name. */
+  named: boolean;
+  /** The caption of a thread with no counterpart in the baseline; shortened to NEW on a crowded dial. */
+  newTag: string | null;
 }
 export interface Band {
   id: string;
@@ -47,6 +51,34 @@ export interface Band {
   r: number;
 }
 
+
+/** Rings closer than this (view units) cannot carry their labels apart, so their priorities share a band. */
+export const MIN_RING_GAP = 18;
+/** More outer bodies than this and the dial is crowded: only the threads the scene is about keep a name. */
+export const CROWDED = 14;
+/** On a crowded dial the outer bodies leave this arc around 6 o'clock empty for the ring labels. */
+const LABEL_GAP = 50;
+/** On a crowded dial no other body sits this many degrees either side of the victim. */
+const VICTIM_ZONE = 15;
+
+/** Application priorities, highest first, in at most `max` contiguous groups. The victim's priority is always a
+ *  group of its own, so a band never mixes threads that go before the victim with ones that go after it. */
+export function prioGroups(prios: number[], victim: number | null, max: number): number[][] {
+  if (prios.length <= max) return prios.map((p) => [p]);
+  const has = victim != null && prios.includes(victim);
+  const above = has ? prios.filter((p) => p > victim!) : prios;
+  const below = has ? prios.filter((p) => p < victim!) : [];
+  const room = max - (has ? 1 : 0);
+  // Split the rings between the two sides in proportion to how many priorities each has, at least one each.
+  let na = above.length && below.length ? Math.max(1, Math.round((room * above.length) / (above.length + below.length))) : above.length ? room : 0;
+  if (below.length) na = Math.min(na, room - 1);
+  const nb = room - na;
+  const split = (xs: number[], k: number) => {
+    const n = Math.min(k, xs.length);
+    return Array.from({ length: n }, (_, i) => xs.slice(Math.round((i * xs.length) / n), Math.round(((i + 1) * xs.length) / n)));
+  };
+  return [...split(above, na), ...(has ? [[victim!]] : []), ...split(below, nb)];
+}
 
 export function layout(scene: InstantScene): { bodies: Body[]; bands: Band[]; labelAngle: number } {
   const ts = scene.threads;
@@ -61,10 +93,15 @@ export function layout(scene: InstantScene): { bodies: Body[]; bands: Band[]; la
     bands.push({ id: 'kernel', label: `KERNEL · PRIO ${ps.length > 1 ? `${ps[0]}–${ps[ps.length - 1]}` : ps[0]}`, r: RAD.kernel });
     members.set('kernel', kernel);
   }
-  prios.forEach((p, i) => {
-    const r = prios.length === 1 ? (RAD.app0 + RAD.appN) / 2 : RAD.app0 + ((RAD.appN - RAD.app0) * i) / (prios.length - 1);
-    bands.push({ id: `p${p}`, label: p < 0 ? 'PRIO ?' : `PRIO ${p}`, r });
-    members.set(`p${p}`, app.filter((t) => (t.prio ?? -1) === p));
+  const groups = prioGroups(prios, scene.span.prio ?? null, Math.floor((RAD.appN - RAD.app0) / MIN_RING_GAP) + 1);
+  groups.forEach((g, i) => {
+    const r = groups.length === 1 ? (RAD.app0 + RAD.appN) / 2 : RAD.app0 + ((RAD.appN - RAD.app0) * i) / (groups.length - 1);
+    const lo = g[g.length - 1];
+    const hi = g[0];
+    const name = (p: number) => (p < 0 ? '?' : String(p));
+    const id = g.length === 1 ? `p${hi}` : `p${lo}-${hi}`;
+    bands.push({ id, label: g.length === 1 ? `PRIO ${name(hi)}` : `PRIO ${name(lo)}–${name(hi)}`, r });
+    members.set(id, app.filter((t) => g.includes(t.prio ?? -1)));
   });
   if (idle.length) {
     bands.push({ id: 'idle', label: 'IDLE', r: RAD.idle });
@@ -86,25 +123,102 @@ export function layout(scene: InstantScene): { bodies: Body[]; bands: Band[]; la
     const n = shortName(t.label);
     return (names.get(n) ?? 0) > 1 ? `${n} ${t.key.split(':')[1]}` : n;
   };
-  const place = (list: InstantThread[], start: number) =>
-    list.map((t, i): Body => ({
-      key: t.key,
-      name: nameOf(t),
-      prio: t.prio,
-      idle: t.idle,
-      kernel: t.kernel,
-      inBaseline: t.inBaseline,
-      r: bandOf.get(t.key)!.r,
-      a: (start + (i * 360) / list.length) % 360,
-      victim: t.key === scene.span.victim,
-    }));
-  // Ring labels go in the middle of the outer sector nearest 6 o'clock. Kernel bodies start one kernel half-step
-  // past it, which puts them between outer sectors whenever the counts divide (2 CPUs: 4 kernel, 8 outer).
-  const sector = 360 / Math.max(1, outer.length);
-  const labelAngle = 270 + sector / 2 + Math.round((180 - 270 - sector / 2) / sector) * sector;
-  const bodies = [...place(inner, labelAngle + 180 / Math.max(1, inner.length)), ...place(outer, 270)];
-  return { bodies, bands, labelAngle: ((labelAngle % 360) + 360) % 360 };
+  const crowded = outer.length > CROWDED;
+  // On a crowded dial a name is kept by the victim, threads new in this build, and the threads the ledger lists
+  // (they ran while the victim waited); the rest keep their dot and their tooltip.
+  const ledgered = new Set(scene.ledger.filter((r) => r.ns >= 1000).map((r) => r.key));
+  const keep = (t: InstantThread) => !crowded || t.key === scene.span.victim || t.inBaseline === false || ledgered.has(t.key);
+  const body = (t: InstantThread, a: number): Body => ({
+    key: t.key,
+    name: nameOf(t),
+    prio: t.prio,
+    idle: t.idle,
+    kernel: t.kernel,
+    inBaseline: t.inBaseline,
+    r: bandOf.get(t.key)!.r,
+    a: ((a % 360) + 360) % 360,
+    victim: t.key === scene.span.victim,
+    named: !(t.kernel && !t.idle) && keep(t),
+    newTag: t.inBaseline === false ? (crowded ? 'NEW' : 'NEW IN THIS BUILD') : null,
+  });
+  const place = (list: InstantThread[], start: number) => list.map((t, i) => body(t, start + (i * 360) / list.length));
+  if (!crowded) {
+    // Ring labels go in the middle of the outer sector nearest 6 o'clock. Kernel bodies start one kernel half-step
+    // past it, which puts them between outer sectors whenever the counts divide (2 CPUs: 4 kernel, 8 outer).
+    const sector = 360 / Math.max(1, outer.length);
+    const labelAngle = 270 + sector / 2 + Math.round((180 - 270 - sector / 2) / sector) * sector;
+    const bodies = [...place(inner, labelAngle + 180 / Math.max(1, inner.length)), ...place(outer, 270)];
+    return { bodies, bands, labelAngle: ((labelAngle % 360) + 360) % 360 };
+  }
+  // Crowded: the victim alone at 9 o'clock with VICTIM_ZONE degrees clear on each side for its name and caption,
+  // the rest on an even grid over what is left of the circle minus an empty arc around 6 o'clock for the ring
+  // labels. Named bodies are dealt out evenly over the grid, so their names sit apart.
+  const rest = outer.filter((t) => t.key !== scene.span.victim);
+  const lo = 180 + LABEL_GAP / 2;
+  const hi = 540 - LABEL_GAP / 2;
+  const step = (hi - lo - 2 * VICTIM_ZONE) / Math.max(1, rest.length - 1);
+  const slots: number[] = [];
+  for (let a = 270 + VICTIM_ZONE; a <= hi + 1e-9; a += step) slots.push(a);
+  for (let a = 270 - VICTIM_ZONE; a >= lo - 1e-9; a -= step) slots.push(a);
+  const named = rest.filter(keep);
+  const plain = rest.filter((t) => !keep(t));
+  const use = slots.slice(0, rest.length);
+  // Named bodies keep 25° clear of the victim, whose name and caption are centred on its dot, when there is room.
+  const off = (a: number) => Math.abs(((a - 270 + 540) % 360) - 180);
+  const wide = use.map((_, i) => i).filter((i) => off(use[i]) >= 25);
+  const cand = wide.length >= named.length ? wide : use.map((_, i) => i);
+  const pick = named.map((_, i) => cand[Math.floor(((i + 0.5) * cand.length) / named.length)]);
+  const angle = new Map<string, number>();
+  named.forEach((t, i) => angle.set(t.key, use[pick[i]]));
+  const taken = new Set(pick);
+  const left = use.filter((_, i) => !taken.has(i));
+  plain.forEach((t, i) => angle.set(t.key, left[i]));
+  const victim = outer.find((t) => t.key === scene.span.victim);
+  const outerBodies = [...(victim ? [body(victim, 270)] : []), ...rest.map((t) => body(t, angle.get(t.key)!))];
+  const lay = { bodies: [...place(inner, 180 + 180 / Math.max(1, inner.length)), ...outerBodies], bands, labelAngle: 180 };
+  // Last, the names in order of importance (the victim, then the threads that ran longest while it waited, then
+  // the new ones). A name that would touch a name kept before it, a ring label, the hub caption, another body's
+  // dot (with room for its READY halo) or the limb first tries trading places with the nearest body whose name is
+  // not kept yet; if no place is clear it goes back to its tooltip.
+  const ns = new Map(scene.ledger.map((r) => [r.key, r.ns]));
+  const order = lay.bodies.filter((b) => b.named).sort((p, q) => Number(q.victim) - Number(p.victim) || (ns.get(q.key) ?? -1) - (ns.get(p.key) ?? -1) || p.key.localeCompare(q.key));
+  const kept: Box[] = fixedLabelBoxes(lay).map((q) => q.box);
+  const done = new Set<string>();
+  const dotOf = (b: Body) => disc(...pol(b.r, b.a), b.victim ? 17 : 12);
+  const inside = (q: Box) => [[q[0], q[1]], [q[2], q[1]], [q[0], q[3]], [q[2], q[3]]].every(([x, y]) => Math.hypot(x - C, y - C) <= RAD.limb - 16);
+  const cap = victimCaption(scene);
+  const clear = (b: Body) => {
+    const mine = labelBoxes([b], cap).map((q) => q.box);
+    return mine.every((m) => inside(m) && !kept.some((k) => overlaps(m, k)) && !lay.bodies.some((o) => o !== b && overlaps(m, dotOf(o)))) ? mine : null;
+  };
+  // A body that moves must not drop its dot on a name already kept.
+  const dotFree = (o: Body) => !kept.some((k) => overlaps(dotOf(o), k));
+  const movable = outerBodies.filter((o) => !o.victim);
+  const gap = (p: number, q: number) => Math.abs(((p - q + 540) % 360) - 180);
+  for (const b of order) {
+    // The victim always keeps its name and caption; everything else is placed around them.
+    let mine = b.victim ? labelBoxes([b], cap).map((q) => q.box) : clear(b);
+    if (!mine && !b.victim) {
+      for (const o of movable.filter((o) => o !== b && !done.has(o.key)).sort((p, q) => gap(p.a, b.a) - gap(q.a, b.a))) {
+        [b.a, o.a] = [o.a, b.a];
+        mine = clear(b);
+        if (mine && dotFree(o)) break;
+        mine = null;
+        [b.a, o.a] = [o.a, b.a];
+      }
+    }
+    if (mine) {
+      kept.push(...mine);
+      done.add(b.key);
+    } else {
+      b.named = false;
+      b.newTag = null;
+    }
+  }
+  return lay;
 }
+
+const overlaps = (a: Box, b: Box) => Math.min(a[2], b[2]) > Math.max(a[0], b[0]) && Math.min(a[3], b[3]) > Math.max(a[1], b[1]);
 
 /** The interval of thread t that contains time x, or null. */
 export function stateAt(t: InstantThread, x: number): InstantInterval | null {
@@ -324,8 +438,8 @@ export function labelBoxes(bodies: Body[], victimCaption: string | null): { text
   const out: { text: string; box: Box }[] = [];
   for (const b of bodies) {
     const s = labelSpot(b);
-    if (!(b.kernel && !b.idle)) out.push({ text: b.name, box: textBox(s.nx, s.ny, b.name.length * 9.5, 15, 5, s.anchor) });
-    const cap = b.inBaseline === false ? 'NEW IN THIS BUILD' : b.victim ? victimCaption : null;
+    if (b.named) out.push({ text: b.name, box: textBox(s.nx, s.ny, b.name.length * 9.5, 15, 5, s.anchor) });
+    const cap = b.newTag ?? (b.victim ? victimCaption : null);
     if (cap) out.push({ text: cap, box: textBox(s.capX, s.capY, monoW(cap), 9, 3, s.anchor) });
   }
   return out;

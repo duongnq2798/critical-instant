@@ -247,14 +247,14 @@ export function Orrery({ scene, x, mode = 'full', title }: { scene: InstantScene
             {isNew ? <path d={star(px, py, 11)} className="orr-star" /> : <circle cx={px} cy={py} r={b.victim ? 9 : b.idle ? 4.5 : 6.5} className="orr-dot-body" />}
             {b.victim && <circle cx={px} cy={py} r={13} className="orr-victim-ring" />}
             {/* The kernel ring is named by its ring label; its threads' names are in the tooltip and the ledger. */}
-            {!kernelOnly && (
+            {b.named && (
               <text x={nx} y={ny} textAnchor={anchor} className="orr-name">
                 {b.name}
               </text>
             )}
-            {isNew && (
+            {b.newTag && (
               <text x={capX} y={capY} textAnchor={anchor} className="orr-mono-s is-crit orr-halo-text">
-                NEW IN THIS BUILD
+                {b.newTag}
               </text>
             )}
             {b.victim && caption && (

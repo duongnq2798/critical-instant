@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { arcPath, crankStep, describe, endWord, instantHref, layout, ledgerAt, ledgerRest, ledgerRows, limbTicks, readyUpTo, onCpu, peakTime, pol, shortName, slowdown, stateAt, timeAngle, victimCaption } from '../src/components/orreryGeom.ts';
+import { MIN_RING_GAP, fixedLabelBoxes, labelBoxes, prioGroups, arcPath, crankStep, describe, endWord, instantHref, layout, ledgerAt, ledgerRest, ledgerRows, limbTicks, readyUpTo, onCpu, peakTime, pol, shortName, slowdown, stateAt, timeAngle, victimCaption } from '../src/components/orreryGeom.ts';
 import type { InstantScene } from '../../../packages/trace-engine/src/instant.ts';
 
 const scene: InstantScene = JSON.parse(readFileSync(new URL('../public/scenes/qnx-regression.json', import.meta.url), 'utf8'));
@@ -220,4 +220,64 @@ test('a contender the pick text counts keeps its ledger row even under 1 µs', (
   assert.ok(ledgerRows(tiny).some((r) => r.key === sensor.key));
   const kernelTiny = { ...scene, ledger: [...scene.ledger, { key: scene.threads.find((t) => t.kernel && !t.idle)!.key, ns: 400 }] };
   assert.equal(ledgerRows(kernelTiny).length, ledgerRows(scene).length);
+});
+
+test('priority groups: none until the rings would crowd, the victim alone, never mixing above and below it', () => {
+  assert.deepEqual(prioGroups([55, 50, 10], 50, 5), [[55], [50], [10]]);
+  const ps = [254, 90, 80, 70, 60, 55, 50, 45, 40, 30, 20, 10, 5];
+  const g = prioGroups(ps, 50, 5);
+  assert.equal(g.length, 5);
+  assert.deepEqual(g.flat(), ps, 'contiguous and complete, highest first');
+  assert.ok(g.some((x) => x.length === 1 && x[0] === 50), 'victim alone');
+  for (const x of g) assert.ok(x.every((p) => p > 50) || x.every((p) => p < 50) || (x.length === 1 && x[0] === 50), JSON.stringify(x));
+  assert.equal(prioGroups([9, 8, 7, 6, 5, 4], null, 5).length, 5);
+});
+
+/** The hero scene plus `extra` application threads over `prios` priorities, every fifth one new in this build. */
+function crowd(extra: number, prios: number): InstantScene {
+  const t = scene.threads.find((x) => x.key === '794651:2')!;
+  const names = ['worker', 'can_rx', 'can_tx', 'logger', 'planner', 'lidar_fusion', 'io-pkt', 'slogger2', 'pipe', 'devc-ser8250', 'random', 'camera_capture', 'gpsd'];
+  const more = Array.from({ length: extra }, (_, i) => ({ ...t, key: `9:${i + 1}`, label: `app/${names[i % names.length]}${i >= names.length ? `_${i}` : ''} [9:${i + 1}]`, prio: 10 + ((i * 7) % prios) * 3, inBaseline: i % 5 !== 0 }));
+  return { ...scene, threads: [...scene.threads, ...more] };
+}
+const hits = (a: number[], b: number[]) => Math.min(a[2], b[2]) > Math.max(a[0], b[0]) && Math.min(a[3], b[3]) > Math.max(a[1], b[1]);
+
+test('a crowded dial (+20 to +40 threads, 13 to 20 priorities) keeps rings apart and no name on another', () => {
+  for (const [extra, prios] of [[20, 13], [30, 13], [40, 20]]) {
+    const s = crowd(extra, prios);
+    const lay = layout(s);
+    const rs = lay.bands.map((b) => b.r).sort((p, q) => p - q);
+    for (let i = 1; i < rs.length; i++) assert.ok(rs[i] - rs[i - 1] >= MIN_RING_GAP, `+${extra}: rings ${rs[i - 1]} and ${rs[i]}`);
+    // every body's name and caption, against every other body's and against the ring labels and hub caption
+    const per = lay.bodies.map((b) => labelBoxes([b], victimCaption(s)).map((q) => q.box));
+    const fixed = fixedLabelBoxes(lay).map((q) => q.box);
+    for (let i = 0; i < per.length; i++) {
+      for (const m of per[i]) for (const f of fixed) assert.ok(!hits(m, f), `+${extra}: ${lay.bodies[i].name} on a ring label`);
+      for (let j = i + 1; j < per.length; j++) for (const m of per[i]) for (const n of per[j]) assert.ok(!hits(m, n), `+${extra}: ${lay.bodies[i].name} on ${lay.bodies[j].name}`);
+    }
+    // no name or caption on another body's dot, and none past the limb
+    for (let i = 0; i < per.length; i++) for (const m of per[i]) {
+      for (let j = 0; j < lay.bodies.length; j++) {
+        if (j === i) continue;
+        const [x, y] = pol(lay.bodies[j].r, lay.bodies[j].a);
+        assert.ok(!hits(m, [x - 7, y - 7, x + 7, y + 7]), `+${extra}: ${lay.bodies[i].name} on the dot of ${lay.bodies[j].name}`);
+      }
+      for (const [x, y] of [[m[0], m[1]], [m[2], m[1]], [m[0], m[3]], [m[2], m[3]]]) assert.ok(Math.hypot(x - 410, y - 410) <= 310, `+${extra}: ${lay.bodies[i].name} past the limb`);
+    }
+    const v = lay.bodies.find((b) => b.victim)!;
+    assert.equal(v.a, 270);
+    assert.ok(v.named);
+    assert.equal(new Set(lay.bodies.map((b) => b.a.toFixed(3) + ':' + b.r)).size, lay.bodies.length, 'no two bodies on one spot');
+    // threads hidden from view keep their tooltip; the bodies that lost a name are counted, not dropped
+    assert.equal(lay.bodies.length, s.threads.length);
+    // the threads that ran while the victim waited are the scene; they keep their names
+    for (const n of ['sensor', 'load1', 'load2']) assert.ok(lay.bodies.find((b) => b.name === n)!.named, `+${extra}: ${n} unnamed`);
+    assert.ok(lay.bodies.some((b) => !b.named && !b.kernel), `+${extra}: crowding hid nothing`);
+  }
+});
+
+test('the real capture is not crowded: every non-kernel thread keeps its name and the full NEW IN THIS BUILD caption', () => {
+  const lay = layout(scene);
+  for (const b of lay.bodies) assert.equal(b.named, !(b.kernel && !b.idle), b.key);
+  assert.deepEqual(lay.bodies.filter((b) => b.newTag).map((b) => b.newTag), ['NEW IN THIS BUILD', 'NEW IN THIS BUILD']);
 });

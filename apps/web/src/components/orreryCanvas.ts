@@ -91,7 +91,7 @@ export function drawOrrery(ctx: CanvasRenderingContext2D, scene: InstantScene, c
   ctx.textAlign = 'center';
   ctx.lineJoin = 'round';
   for (const b of lay.bodies) {
-    if (b.kernel || b.idle) continue;
+    if (b.kernel || b.idle || !b.named) continue;
     const [lx, ly] = P(b.r + 30, b.a);
     ctx.strokeStyle = col.surface;
     ctx.lineWidth = 4;
