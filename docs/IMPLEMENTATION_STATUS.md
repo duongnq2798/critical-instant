@@ -49,4 +49,4 @@ Definition of done: works · tested · handles errors · documented · integrate
 
 ## Test results
 
-`pnpm test` → 140 tests, 140 pass (trace engine 71, investigator 13, API 9, CLI 3, MCP 2, web 42). CI also runs `pnpm typecheck`, the colour-contrast gate and a 90 kB first-load JS gate (currently 88.7 kB gzip; the Story page loads as its own chunk).
+`pnpm test` → 140 tests, 140 pass (trace engine 71, investigator 13, API 9, CLI 3, MCP 2, web 42). CI also runs `pnpm typecheck`, the colour-contrast gate and a 90 kB first-load JS gate (currently 89.1 kB gzip; the Story page loads as its own chunk).

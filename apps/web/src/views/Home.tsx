@@ -118,6 +118,16 @@ export function Home({ traces }: { traces: Async<TraceSummary[]> }) {
             <a className="btn" href="#/traces">Drop your own trace</a>
             <a className="btn btn-ghost" href="#/capture">How it was captured</a>
           </div>
+          <p className="hero-links">
+            <a href="https://youtu.be/9hbdLSTIGXU" target="_blank" rel="noreferrer noopener">Video, 2½ min <Glyph name="out" size={10} /></a>
+            <a href="https://github.com/duongnq2798/critical-instant" target="_blank" rel="noreferrer noopener">Source on GitHub <Glyph name="out" size={10} /></a>
+            <a href="https://github.com/duongnq2798/critical-instant/blob/main/docs/guides/CODELAB.md" target="_blank" rel="noreferrer noopener">Codelab, 5 min <Glyph name="out" size={10} /></a>
+          </p>
+          <ul className="hero-proof" aria-label="What it is built on">
+            <li><b>Real QNX 8.0 captures.</b> Recorded with tracelogger and read from traceprinter output. A simulated trace is labelled as one.</li>
+            <li><b>Exact message passing.</b> Client-to-server pairs from the kernel's send, receive and reply events, followed through multi-hop chains.</li>
+            <li><b>A gate for CI.</b> <code>instant compare</code> fails a build whose timing got worse and lists each measure that did.</li>
+          </ul>
         </div>
         {showOrr &&
           (scene ? (
